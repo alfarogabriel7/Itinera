@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { Agente, Empresa, IntentoLogin } from '../../database/index.js';
-import { signToken, revokeToken } from '../middleware/auth.js';
+import { signToken, revokeToken, requireAuth, MINUTOS_INACTIVIDAD } from '../middleware/auth.js';
 import { TEMA_PREDETERMINADO, normalizarTema } from '../../database/catalogos/temas.js';
 
 const router = Router();
@@ -84,6 +84,14 @@ router.post('/login', async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+// La app lo llama mientras el usuario está activo (máximo una vez por minuto)
+// y al presionar "Seguir conectado" en el aviso de inactividad. Devuelve un
+// token nuevo de la misma sesión (mismo sid) con otros 22 minutos de vida.
+// requireAuth ya validó que el token, el usuario y la empresa sigan vigentes.
+router.post('/renovar', requireAuth, (req, res) => {
+  res.json({ token: signToken(req.agente, req.sid || undefined), minutosInactividad: MINUTOS_INACTIVIDAD });
 });
 
 // Revoca el token actual: aunque no haya expirado, requireAuth lo rechazará

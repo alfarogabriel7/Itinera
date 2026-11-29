@@ -4,7 +4,7 @@ import RutanaLogo from './common/RutanaLogo';
 import isotipoBlanco from '../assets/rutana-isotipo-blanco.svg';
 import { AtSign, Eye, EyeOff, LogIn } from 'lucide-react';
 
-export default function Login({ onSuccess }) {
+export default function Login({ onSuccess, aviso = '' }) {
   const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
   const [verPassword, setVerPassword] = useState(false);
@@ -38,6 +38,9 @@ export default function Login({ onSuccess }) {
         <h1 className="text-xl font-bold text-brand-noche text-center">Iniciar sesión</h1>
         <p className="text-sm text-slate-500 text-center mb-6">Accede con tu usuario de agente.</p>
 
+        {aviso && !error && (
+          <div role="status" className="bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-xl px-4 py-2.5 mb-4">{aviso}</div>
+        )}
         {error && (
           <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-2.5 mb-4">{error}</div>
         )}

@@ -49,6 +49,7 @@ async function requestArchivo(path, { method = 'GET', archivo } = {}) {
 export const authApi = {
   login: (userId, password) => request('/auth/login', { method: 'POST', body: JSON.stringify({ userId, password }) }),
   logout: () => request('/auth/logout', { method: 'POST' }),
+  renovar: () => request('/auth/renovar', { method: 'POST' }),
 };
 
 // Los listados están paginados en el servidor: reciben { pagina, porPagina, q, ...filtros }
