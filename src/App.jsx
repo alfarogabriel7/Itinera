@@ -21,6 +21,7 @@ import MasUSD from './components/common/MasUSD';
 import CampanaViajes from './components/common/CampanaViajes';
 import Avisos from './components/common/Avisos';
 import Confirmaciones from './components/common/Confirmaciones';
+import AvisoInactividad from './components/common/AvisoInactividad';
 import RutanaLogo, { RutanaIsotipo } from './components/common/RutanaLogo';
 import isotipoBlanco from './assets/rutana-isotipo-blanco.svg';
 import {
@@ -173,7 +174,11 @@ export default function App() {
   // sirve aunque alguien lo hubiera copiado), borra lo guardado en el navegador
   // y limpia el estado en memoria, para que el siguiente login (de otro usuario
   // u otro rol) arranque limpio y no arrastre datos del usuario anterior.
-  const handleLogout = () => {
+  // motivo: 'inactividad' cuando lo cierra AvisoInactividad (el login lo explica).
+  // Desde un botón llega el evento del clic, por eso se revisa que sea texto.
+  const [motivoSalida, setMotivoSalida] = useState(null);
+  const handleLogout = (motivo) => {
+    setMotivoSalida(motivo === 'inactividad' ? 'inactividad' : null);
     authApi.logout().catch(() => {}); // best-effort: el logout local sigue aunque falle la red
     // Se borra todo lo de la sesión; solo se conserva la preferencia visual del menú.
     let preferenciaMenu = null;
@@ -190,6 +195,7 @@ export default function App() {
   const handleLoginSuccess = (token, agente) => {
     localStorage.setItem('token', token);
     localStorage.setItem('agente', JSON.stringify(agente));
+    setMotivoSalida(null);
     setAuth(agente);
     setActiveTab(tabInicial(agente.rol));
   };
@@ -340,7 +346,8 @@ export default function App() {
   };
 
   if (!auth) {
-    return <Login onSuccess={handleLoginSuccess} />;
+    return <Login onSuccess={handleLoginSuccess} aviso={motivoSalida === 'inactividad'
+      ? 'Tu sesión se cerró por inactividad. Vuelve a iniciar sesión para continuar.' : ''} />;
   }
 
   const navItemsVisibles = NAV_ITEMS.filter(item => !item.visible || item.visible(auth.rol));
@@ -349,6 +356,7 @@ export default function App() {
     <div className="min-h-screen bg-brand-arena md:flex">
       <Avisos />
       <Confirmaciones />
+      <AvisoInactividad onCerrarSesion={handleLogout} />
       {sidebarOpen && (
         <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={() => setSidebarOpen(false)} />
       )}
