@@ -15,8 +15,12 @@ router.use((req, res, next) => {
 
 // El % de comisión que la agencia paga a cada agente es dato del Administrador:
 // los agentes (que sí consultan la lista de usuarios) y el superAdmin no lo ven.
-const OCULTAR_COMISION = '-porcentajeComision';
+// El correo de cada usuario solo lo ven quienes lo administran (Administrador y
+// superAdmin), no los demás agentes.
 const veComision = (req) => req.agente.rol === 'Administrador';
+const camposOcultos = (req) => (veComision(req) ? '' : req.agente.rol === 'superAdmin' ? '-porcentajeComision' : '-porcentajeComision -correo');
+
+const correoDe = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
 
 // La empresa destino debe existir y estar activa.
 async function validarEmpresa(id) {
@@ -41,7 +45,7 @@ router.get('/', async (req, res, next) => {
     // agentes los da de alta y administra cada empresa.
     if (req.agente.rol === 'superAdmin') filtroBase.rol = 'Administrador';
     const orden = ordenDe(req, { nombre: { nombre: 1 } }, { createdAt: -1 });
-    res.json(await paginar(Agente, alcanceEmpresa(req, filtroBase), req, { orden, populate: [['empresa', 'nombreEmpresa']], ...(veComision(req) ? {} : { select: OCULTAR_COMISION }) }));
+    res.json(await paginar(Agente, alcanceEmpresa(req, filtroBase), req, { orden, populate: [['empresa', 'nombreEmpresa']], ...(camposOcultos(req) ? { select: camposOcultos(req) } : {}) }));
   } catch (err) {
     next(err);
   }
@@ -49,7 +53,7 @@ router.get('/', async (req, res, next) => {
 
 router.get('/:id', async (req, res, next) => {
   try {
-    const agente = await Agente.findById(req.params.id).select(veComision(req) ? '' : OCULTAR_COMISION).populate('empresa', 'nombreEmpresa');
+    const agente = await Agente.findById(req.params.id).select(camposOcultos(req)).populate('empresa', 'nombreEmpresa');
     if (!agente) return res.status(404).json({ error: 'Agente no encontrado' });
     if (!perteneceAlAlcance(agente, req) || (req.agente.rol === 'superAdmin' && agente.rol === 'Agente')) {
       return res.status(403).json({ error: 'No tienes permiso para ver este agente.' });
@@ -90,7 +94,8 @@ router.post('/', async (req, res, next) => {
     const { nombre, userId, rol, estatus, password, empresa } = req.body;
     const empresaFinal = await resolverEmpresaParaAlta(rol, empresa, req.agente);
     const comision = veComision(req) && req.body.porcentajeComision !== undefined ? { porcentajeComision: req.body.porcentajeComision } : {};
-    const agente = await Agente.create({ nombre, userId, rol, estatus, password, empresa: empresaFinal, ...comision });
+    const correo = correoDe(req.body.correo);
+    const agente = await Agente.create({ nombre, userId, rol, estatus, password, empresa: empresaFinal, ...comision, ...(correo ? { correo } : {}) });
     await registrarEvento({
       entidad: 'Agente', entidadId: agente._id, empresa: empresaFinal, evento: 'alta',
       detalle: `${agente.nombre} (${agente.rol})`, usuario: usuarioDeLaSesion(req),
@@ -122,7 +127,11 @@ router.put('/:id', async (req, res, next) => {
     if (nombre !== undefined) agente.nombre = nombre;
     if (userId !== undefined) agente.userId = userId;
     if (estatus !== undefined) agente.estatus = estatus;
-    if (password) agente.password = password;
+    // Correo en blanco = se quita.
+    if (req.body.correo !== undefined) agente.correo = correoDe(req.body.correo) || undefined;
+    // Cambiar la contraseña cierra las sesiones abiertas de ese usuario (si es
+    // la propia, la sesión actual sigue).
+    if (password) agente.cambiarPassword(password, esUnoMismo ? req.sid : null);
     // Solo el Administrador de la empresa fija el % que se le paga al agente.
     const { porcentajeComision } = req.body;
     if (porcentajeComision !== undefined && veComision(req)) agente.porcentajeComision = porcentajeComision;
@@ -153,7 +162,7 @@ router.put('/:id', async (req, res, next) => {
     await agente.save();
     await registrarCambios({
       entidad: 'Agente', entidadId: agente._id, empresa: agente.empresa,
-      anterior, nuevo: { nombre, userId, rol, estatus, empresa, ...(veComision(req) ? { porcentajeComision } : {}) }, usuario: usuarioDeLaSesion(req),
+      anterior, nuevo: { nombre, userId, rol, estatus, empresa, ...(req.body.correo !== undefined ? { correo: agente.correo || '' } : {}), ...(veComision(req) ? { porcentajeComision } : {}) }, usuario: usuarioDeLaSesion(req),
     });
     if (password) {
       await registrarEvento({

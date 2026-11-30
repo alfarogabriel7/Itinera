@@ -1,16 +1,12 @@
 import mongoose from 'mongoose';
 import { NOMBRES_ESTADOS } from '../catalogos/estados.js';
 import { CLAVES_TEMAS, TEMA_PREDETERMINADO, normalizarTema } from '../catalogos/temas.js';
+import { campoCorreo } from '../validaciones/correo.js';
 
 const EmpresaSchema = new mongoose.Schema(
   {
     nombreEmpresa: { type: String, required: [true, 'El nombre de la empresa es obligatorio.'], trim: true, maxlength: 150 },
-    correo: {
-      type: String,
-      trim: true,
-      lowercase: true,
-      match: [/^\S+@\S+\.\S+$/, 'Correo electrónico inválido'],
-    },
+    correo: campoCorreo(), // regla única: database/validaciones/correo.js
     nombreTitular: { type: String, trim: true, maxlength: 120 },
     codigoPostal: { type: String, trim: true, match: [/^\d{5}$/, 'El código postal debe tener 5 dígitos'] },
     direccion: { type: String, trim: true },

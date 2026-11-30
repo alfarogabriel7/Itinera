@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+import { campoCorreo } from '../validaciones/correo.js';
 
 const SALT_ROUNDS = 12;
 
@@ -20,6 +21,10 @@ const AgenteSchema = new mongoose.Schema(
       maxlength: 40,
       match: [/^[a-z0-9._-]+$/, 'El usuario solo puede contener letras, números, puntos, guiones y guiones bajos'],
     },
+    // A dónde llega el enlace para recuperar la contraseña. Opcional: sin correo,
+    // el Administrador le asigna una contraseña nueva desde Agentes.
+    // Regla única de correo: database/validaciones/correo.js.
+    correo: campoCorreo(),
     rol: { type: String, enum: ['superAdmin', 'Administrador', 'Agente'], required: true, default: 'Agente' },
     // Empresa a la que pertenece el agente. Solo el rol superAdmin no está
     // ligado a ninguna empresa (opera a nivel de toda la plataforma).
@@ -47,6 +52,12 @@ const AgenteSchema = new mongoose.Schema(
         message: 'La contraseña debe tener al menos 8 caracteres, una mayúscula, un número y un carácter especial',
       },
     },
+    // Al cambiar la contraseña se cierran las sesiones abiertas: requireAuth
+    // rechaza los tokens emitidos antes de esta fecha, salvo los de la sesión
+    // que hizo el cambio (sesionCambioPassword = su sid), para no sacar de la
+    // app a quien acaba de cambiar su propia contraseña.
+    passwordCambiadoEn: { type: Date, select: false },
+    sesionCambioPassword: { type: String, select: false },
   },
   { timestamps: true }
 );
@@ -68,7 +79,20 @@ AgenteSchema.index(
 AgenteSchema.pre('save', async function () {
   if (!this.isModified('password')) return;
   this.password = await bcrypt.hash(this.password, SALT_ROUNDS);
+  if (!this.isNew) {
+    this.passwordCambiadoEn = new Date();
+    // Solo sigue activa la sesión indicada con cambiarPassword(); si no hay
+    // (p. ej. recuperación por correo), se cierran todas.
+    this.sesionCambioPassword = this._sidCambioPassword || undefined;
+  }
 });
+
+// Cambia la contraseña. sidQueLaCambia: la sesión que hace el cambio, que sigue
+// activa (cuando alguien cambia la suya); las demás sesiones se cierran.
+AgenteSchema.methods.cambiarPassword = function (nueva, sidQueLaCambia = null) {
+  this.password = nueva;
+  this._sidCambioPassword = sidQueLaCambia || null;
+};
 
 AgenteSchema.methods.compararPassword = function (passwordPlano) {
   return bcrypt.compare(passwordPlano, this.password);
@@ -79,6 +103,8 @@ AgenteSchema.methods.compararPassword = function (passwordPlano) {
 AgenteSchema.set('toJSON', {
   transform: (_doc, ret) => {
     delete ret.password;
+    delete ret.passwordCambiadoEn;
+    delete ret.sesionCambioPassword;
     return ret;
   },
 });

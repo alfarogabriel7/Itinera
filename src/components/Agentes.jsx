@@ -7,6 +7,8 @@ import SelectorRemoto from './common/SelectorRemoto';
 import IndicadorPassword, { CoincidenciaPassword } from './common/IndicadorPassword';
 import { useListadoRemoto } from '../hooks/useListadoRemoto';
 import { UserCog, Plus, X, Save, Search, Pencil, Trash2, Lock, Eye, EyeOff, AtSign, BadgePercent } from 'lucide-react';
+import CampoCorreo from './common/CampoCorreo';
+import { errorCorreo } from '../../database/validaciones/correo.js';
 import { avisarExito, avisarError } from '../utils/avisos';
 import ListadoAdaptable from './common/ListadoAdaptable';
 import { confirmar } from '../utils/confirmar';
@@ -18,14 +20,13 @@ const estatusAgente = (a) => (
   </span>
 );
 
-const EMPTY_FORM = { _id: null, nombre: '', userId: '', rol: 'Agente', empresa: '', empresaNombre: '', estatus: 'Activo', password: '', confirmPassword: '', porcentajeComision: '' };
+const EMPTY_FORM = { _id: null, nombre: '', userId: '', correo: '', rol: 'Agente', empresa: '', empresaNombre: '', estatus: 'Activo', password: '', confirmPassword: '', porcentajeComision: '' };
 
 const porcentaje = (n) => `${Number(n || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 })} %`;
 
 // Debe reflejar la misma regla que valida el backend (database/models/Agente.js):
 // mínimo 8 caracteres, al menos una mayúscula, un número y un carácter especial.
 const PASSWORD_REGEX = /^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
-
 const inputClass = 'mt-1 w-full p-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-petroleo focus:border-brand-petroleo';
 const labelClass = 'block text-sm font-semibold text-slate-700';
 
@@ -82,6 +83,11 @@ export default function Agentes({ onPagarComisiones }) {
       avisarError('La contraseña debe tener al menos 8 caracteres, una mayúscula, un número y un carácter especial.');
       return;
     }
+    const problemaCorreo = errorCorreo(form.correo);
+    if (problemaCorreo) {
+      avisarError(problemaCorreo);
+      return;
+    }
     if (form.password !== form.confirmPassword) {
       avisarError('Las contraseñas no coinciden.');
       return;
@@ -116,6 +122,7 @@ export default function Agentes({ onPagarComisiones }) {
   const handleEditar = (agente) => setForm({
     ...formVacio(),
     ...agente,
+    correo: agente.correo || '',
     empresa: agente.empresa?._id || agente.empresa || '',
     empresaNombre: agente.empresa?.nombreEmpresa || '',
     porcentajeComision: agente.porcentajeComision ? String(agente.porcentajeComision) : '',
@@ -184,6 +191,10 @@ export default function Agentes({ onPagarComisiones }) {
                 <AtSign size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
               </div>
             </div>
+
+            <CampoCorreo id="agente-correo" className="md:col-span-2" placeholder="Ej. juan.perez@agencia.com"
+              valor={form.correo} onCambio={correo => setForm(f => ({ ...f, correo }))}
+              ayuda="Aquí le llega el enlace si olvida su contraseña. Sin correo, solo tú puedes asignarle una nueva." />
 
             <div>
               <label className={labelClass}>Rol *</label>
@@ -295,7 +306,8 @@ export default function Agentes({ onPagarComisiones }) {
           cargando={listado.cargando && listado.datos.length === 0} textoCargando="Cargando agentes..."
           vacio={!listado.cargando && listado.total === 0} textoVacio="No se encontraron agentes."
           columnas={[
-            { titulo: 'Nombre', celda: a => <><div className="font-medium text-slate-700">{a.nombre}</div><div className="font-mono text-xs text-slate-500">{a.userId}</div></> },
+            { titulo: 'Nombre', celda: a => <><div className="font-medium text-slate-700">{a.nombre}</div><div className="font-mono text-xs text-slate-500">{a.userId}</div>
+              {puedeCrear && <div className={`text-xs ${a.correo ? 'text-slate-500' : 'text-amber-600'}`}>{a.correo || 'Sin correo'}</div>}</> },
             { titulo: 'Rol', celda: a => a.rol },
             { titulo: 'Empresa', celda: a => a.empresa?.nombreEmpresa || '—' },
             ...(esAdministrador ? [{ titulo: '% Comisión', className: 'whitespace-nowrap tabular-nums text-right', celda: a => porcentaje(a.porcentajeComision) }] : []),
@@ -304,6 +316,7 @@ export default function Agentes({ onPagarComisiones }) {
           tarjeta={a => ({
             titulo: a.nombre, subtitulo: a.userId, estatus: estatusAgente(a),
             campos: [
+              ...(puedeCrear ? [{ etiqueta: 'Correo', valor: a.correo || 'Sin correo' }] : []),
               { etiqueta: 'Rol', valor: a.rol },
               { etiqueta: 'Empresa', valor: a.empresa?.nombreEmpresa },
               ...(esAdministrador ? [{ etiqueta: '% Comisión por venta', valor: porcentaje(a.porcentajeComision) }] : []),

@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Building2, Save, Mail, Phone, ImagePlus, Trash2, SlidersHorizontal, ShieldCheck, RotateCcw } from 'lucide-react';
+import { Building2, Save, Phone, ImagePlus, Trash2, SlidersHorizontal, ShieldCheck, RotateCcw } from 'lucide-react';
 import { miAgenciaApi, empresasApi } from '../api';
 import PageHeader from './common/PageHeader';
 import SelectorRemoto from './common/SelectorRemoto';
 import { ESTADOS_MEXICO } from '../../database/catalogos/estados.js';
-import { soloLetras, soloTelefono, soloCorreo, soloDireccion, soloCodigoPostal, soloLetrasYNumeros } from '../utils/validadores';
+import { soloLetras, soloTelefono, soloDireccion, soloCodigoPostal, soloLetrasYNumeros } from '../utils/validadores';
+import CampoCorreo from './common/CampoCorreo';
+import { errorCorreo } from '../../database/validaciones/correo.js';
 import { avisarExito, avisarAdvertencia, avisarError } from '../utils/avisos';
 import { confirmar } from '../utils/confirmar';
 import { obtenerSesion } from '../utils/sesion';
@@ -123,6 +125,8 @@ export default function MiAgencia() {
 
   const guardar = async (e) => {
     e.preventDefault();
+    const problemaCorreo = errorCorreo(form.correo);
+    if (problemaCorreo) { avisarError(problemaCorreo); return; }
     setGuardando(true);
     try {
       const guardada = await miAgenciaApi.update(form);
@@ -187,13 +191,8 @@ export default function MiAgencia() {
                 <label htmlFor="ag-nombre" className={labelClass}>Nombre de la agencia *</label>
                 <input id="ag-nombre" type="text" required maxLength={150} className={inputClass} value={form.nombreEmpresa} onChange={set('nombreEmpresa', soloLetras)} />
               </div>
-              <div className="md:col-span-2">
-                <label htmlFor="ag-correo" className={labelClass}>Correo electrónico</label>
-                <div className="relative">
-                  <input id="ag-correo" type="text" placeholder="Ej. contacto@agencia.com" className={`${inputClass} pr-9`} value={form.correo} onChange={set('correo', soloCorreo)} />
-                  <Mail size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                </div>
-              </div>
+              <CampoCorreo id="ag-correo" className="md:col-span-2" placeholder="Ej. contacto@agencia.com"
+                valor={form.correo} onCambio={correo => setForm(f => ({ ...f, correo }))} />
               <div>
                 <label htmlFor="ag-tel1" className={labelClass}>Teléfono principal *</label>
                 <div className="relative">

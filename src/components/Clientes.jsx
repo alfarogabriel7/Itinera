@@ -3,8 +3,10 @@ import { clientesApi, agentesApi } from '../api';
 import PageHeader from './common/PageHeader';
 import Paginacion, { SelectorPorPagina } from './common/Paginacion';
 import { useListadoRemoto } from '../hooks/useListadoRemoto';
-import { Users, Plus, X, Save, Search, Eye, Pencil, Trash2, Mail, Phone, Compass } from 'lucide-react';
-import { soloLetras, soloTelefono, soloCorreo, soloDireccion } from '../utils/validadores';
+import { Users, Plus, X, Save, Search, Eye, Pencil, Trash2, Phone, Compass } from 'lucide-react';
+import { soloLetras, soloTelefono, soloDireccion } from '../utils/validadores';
+import CampoCorreo from './common/CampoCorreo';
+import { errorCorreo } from '../../database/validaciones/correo.js';
 import { obtenerSesion } from '../utils/sesion';
 import { telefono, fechaViaje } from '../utils/formato';
 import FichaDetalle from './common/FichaDetalle';
@@ -78,6 +80,8 @@ export default function Clientes({ onGenerarReservacion }) {
       avisarError('Selecciona el tipo de documento (INE, Pasaporte o Cédula).');
       return;
     }
+    const problemaCorreo = errorCorreo(payload.correo);
+    if (problemaCorreo) { avisarError(problemaCorreo); return; }
     setGuardando(true);
     try {
       if (_id) {
@@ -193,14 +197,8 @@ export default function Clientes({ onGenerarReservacion }) {
             <input type="text" required placeholder="Ej. Juan Pérez López" className={inputClass}
               value={form.nombreCompleto} onChange={e => setForm({ ...form, nombreCompleto: soloLetras(e.target.value) })} />
           </div>
-          <div>
-            <label className={labelClass}>Correo electrónico</label>
-            <div className="relative">
-              <input type="text" placeholder="Ej. juan.perez@email.com" className={`${inputClass} pr-9`}
-                value={form.correo} onChange={e => setForm({ ...form, correo: soloCorreo(e.target.value) })} />
-              <Mail size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            </div>
-          </div>
+          <CampoCorreo id="cliente-correo" placeholder="Ej. juan.perez@email.com"
+            valor={form.correo} onCambio={correo => setForm(f => ({ ...f, correo }))} />
 
           <div>
             <label className={labelClass}>Teléfono *</label>

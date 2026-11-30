@@ -10,7 +10,9 @@ const fechaRegistro = (p) => (p.fechaRegistro ? new Date(p.fechaRegistro).toLoca
 import PageHeader from './common/PageHeader';
 import Paginacion, { SelectorPorPagina } from './common/Paginacion';
 import { useListadoRemoto } from '../hooks/useListadoRemoto';
-import { soloLetras, soloTelefono, soloCorreo, soloDireccion } from '../utils/validadores';
+import { soloLetras, soloTelefono, soloDireccion } from '../utils/validadores';
+import CampoCorreo from './common/CampoCorreo';
+import { errorCorreo } from '../../database/validaciones/correo.js';
 import { SelectorFecha } from './common/Calendario';
 import { PendientesDeRegistro } from './pendientes/Pendientes';
 import NotasSeguimiento, { notasDesdeServidor, notasParaServidor } from './common/NotasSeguimiento';
@@ -18,7 +20,7 @@ import { avisarExito, avisarError } from '../utils/avisos';
 import { irAlFormulario } from '../utils/irAlFormulario';
 import {
   UserPlus, Plus, X, Save, Search, Pencil, UserCheck, Eye,
-  Mail, Phone, TrendingUp,
+  Phone, TrendingUp,
 } from 'lucide-react';
 
 const EMPTY_FORM = {
@@ -87,6 +89,8 @@ export default function Prospectos() {
     e.preventDefault();
     const { _id, ...payload } = form;
     payload.notas = notasParaServidor(notas);
+    const problemaCorreo = errorCorreo(payload.correo);
+    if (problemaCorreo) { avisarError(problemaCorreo); return; }
 
     setGuardando(true);
     try {
@@ -238,14 +242,8 @@ export default function Prospectos() {
               <input type="text" required placeholder="Ej. Juan Pérez López" className={inputClass}
                 value={form.nombreCompleto} onChange={e => setForm({ ...form, nombreCompleto: soloLetras(e.target.value) })} />
             </div>
-            <div>
-              <label className={labelClass}>Correo electrónico</label>
-              <div className="relative">
-                <input type="text" placeholder="Ej. juan.perez@email.com" className={`${inputClass} pr-9`}
-                  value={form.correo} onChange={e => setForm({ ...form, correo: soloCorreo(e.target.value) })} />
-                <Mail size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              </div>
-            </div>
+            <CampoCorreo id="prospecto-correo" placeholder="Ej. juan.perez@email.com"
+              valor={form.correo} onCambio={correo => setForm(f => ({ ...f, correo }))} />
 
             <div>
               <label className={labelClass}>Teléfono *</label>

@@ -87,7 +87,12 @@ router.put('/:id', async (req, res, next) => {
       }
     }
 
-    const empresa = await Empresa.findByIdAndUpdate(req.params.id, req.body, {
+    // Correo en blanco = se quita (en una actualización, el campo vacío se ignoraría).
+    const { correo, ...resto } = req.body;
+    const actualizacion = typeof correo === 'string' && !correo.trim()
+      ? { ...resto, $unset: { correo: 1 } }
+      : req.body;
+    const empresa = await Empresa.findByIdAndUpdate(req.params.id, actualizacion, {
       returnDocument: 'after',
       runValidators: true,
     });
