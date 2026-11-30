@@ -75,9 +75,15 @@ export async function requireAuth(req, res, next) {
     // da de baja, el cambio aplica de inmediato (no hasta que el token expire).
     const [revocado, agente] = await Promise.all([
       TokenRevocado.exists({ token: { $in: payload.sid ? [token, claveSesion(payload.sid)] : [token] } }),
-      Agente.findById(payload.id).select('nombre userId rol empresa estatus').lean(),
+      Agente.findById(payload.id).select('nombre userId rol empresa estatus +passwordCambiadoEn +sesionCambioPassword').lean(),
     ]);
     if (revocado) return res.status(401).json({ error: 'Sesión cerrada' });
+    // Tokens emitidos antes de un cambio de contraseña dejan de servir (salvo
+    // los de la sesión que hizo el cambio). iat va en segundos.
+    if (agente?.passwordCambiadoEn && payload.iat * 1000 < Math.floor(agente.passwordCambiadoEn.getTime() / 1000) * 1000
+      && !(payload.sid && payload.sid === agente.sesionCambioPassword)) {
+      return res.status(401).json({ error: 'Tu contraseña cambió. Inicia sesión de nuevo.' });
+    }
     if (!agente || agente.estatus !== 'Activo') {
       return res.status(401).json({ error: 'Tu usuario está dado de baja. Contacta a un administrador.' });
     }

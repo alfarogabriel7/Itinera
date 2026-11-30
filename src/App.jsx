@@ -14,6 +14,7 @@ import Prospectos from './components/Prospectos';
 import Dashboard from './components/Dashboard';
 import MiPanel from './components/MiPanel';
 import Login from './components/Login';
+import Restablecer from './components/Restablecer';
 import { authApi, dashboardApi, empresasApi, pendientesApi, autorizacionesApi, setUnauthorizedHandler } from './api';
 import { obtenerSesion } from './utils/sesion';
 import { TEMA_PREDETERMINADO, normalizarTema } from '../database/catalogos/temas.js';
@@ -174,11 +175,24 @@ export default function App() {
   // sirve aunque alguien lo hubiera copiado), borra lo guardado en el navegador
   // y limpia el estado en memoria, para que el siguiente login (de otro usuario
   // u otro rol) arranque limpio y no arrastre datos del usuario anterior.
+  // Aviso arriba del login: sesión cerrada por inactividad o contraseña restablecida.
+  const [avisoLogin, setAvisoLogin] = useState(null);
+  const [usuarioLogin, setUsuarioLogin] = useState('');
+
+  // Enlace del correo de recuperación: /restablecer?token=…  El código se quita
+  // de la barra de direcciones (y del historial) en cuanto se lee.
+  const [tokenRestablecer, setTokenRestablecer] = useState(() => {
+    if (window.location.pathname !== '/restablecer') return null;
+    const token = new URLSearchParams(window.location.search).get('token') || '';
+    window.history.replaceState(null, '', '/restablecer');
+    return token;
+  });
+
   // motivo: 'inactividad' cuando lo cierra AvisoInactividad (el login lo explica).
   // Desde un botón llega el evento del clic, por eso se revisa que sea texto.
-  const [motivoSalida, setMotivoSalida] = useState(null);
   const handleLogout = (motivo) => {
-    setMotivoSalida(motivo === 'inactividad' ? 'inactividad' : null);
+    setAvisoLogin(motivo === 'inactividad'
+      ? { tipo: 'aviso', texto: 'Tu sesión se cerró por inactividad. Vuelve a iniciar sesión para continuar.' } : null);
     authApi.logout().catch(() => {}); // best-effort: el logout local sigue aunque falle la red
     // Se borra todo lo de la sesión; solo se conserva la preferencia visual del menú.
     let preferenciaMenu = null;
@@ -195,7 +209,7 @@ export default function App() {
   const handleLoginSuccess = (token, agente) => {
     localStorage.setItem('token', token);
     localStorage.setItem('agente', JSON.stringify(agente));
-    setMotivoSalida(null);
+    setAvisoLogin(null);
     setAuth(agente);
     setActiveTab(tabInicial(agente.rol));
   };
@@ -299,6 +313,9 @@ export default function App() {
   const [pestanaPagos, setPestanaPagos] = useState('cobros');
   // Cliente ({ id, nombre }) que Clientes manda preseleccionado al abrir Reservaciones.
   const [clienteParaReservar, setClienteParaReservar] = useState(null);
+  // Desde la campana: abrir Reservaciones directo en la ficha de una reservación.
+  // Es un objeto nuevo en cada clic para que vuelva a abrirse aunque sea la misma.
+  const [fichaParaVer, setFichaParaVer] = useState(null);
 
   // Usuario cuyo "Mi día" abre el Administrador desde "Pendientes del equipo".
   const [diaDe, setDiaDe] = useState('');
@@ -324,7 +341,15 @@ export default function App() {
     setReservaParaAbonar('');
     setPestanaPagos('cobros');
     setClienteParaReservar(null);
+    setFichaParaVer(null);
     setSidebarOpen(false);
+  };
+
+  const verReservacion = (idReservacion) => {
+    setClienteParaReservar(null);
+    setFichaParaVer({ id: idReservacion });
+    setActiveTab('reservaciones');
+    window.scrollTo({ top: 0 });
   };
 
   const abonarDesdeCobranza = (idReservacion) => {
@@ -345,9 +370,22 @@ export default function App() {
     setActiveTab('reservaciones');
   };
 
+  if (tokenRestablecer !== null) {
+    const terminar = ({ userId, restablecida } = {}) => {
+      window.history.replaceState(null, '', '/');
+      setTokenRestablecer(null);
+      if (restablecida) {
+        // La contraseña cambió: si había una sesión abierta en este navegador, se cierra.
+        if (auth) handleLogout();
+        setUsuarioLogin(userId || '');
+        setAvisoLogin({ tipo: 'exito', texto: 'Tu contraseña se actualizó. Ya puedes iniciar sesión con la nueva.' });
+      }
+    };
+    return <Restablecer token={tokenRestablecer} onTerminar={terminar} />;
+  }
+
   if (!auth) {
-    return <Login onSuccess={handleLoginSuccess} aviso={motivoSalida === 'inactividad'
-      ? 'Tu sesión se cerró por inactividad. Vuelve a iniciar sesión para continuar.' : ''} />;
+    return <Login key={usuarioLogin} onSuccess={handleLoginSuccess} aviso={avisoLogin} usuarioInicial={usuarioLogin} />;
   }
 
   const navItemsVisibles = NAV_ITEMS.filter(item => !item.visible || item.visible(auth.rol));
@@ -449,7 +487,7 @@ export default function App() {
           </div>
           <div className="flex items-center gap-4">
             {/* El superAdmin no tiene reservaciones: sin campana de viajes. */}
-            {auth.rol !== 'superAdmin' && <CampanaViajes auth={auth} onAbonar={abonarDesdeCobranza} />}
+            {auth.rol !== 'superAdmin' && <CampanaViajes auth={auth} onAbonar={abonarDesdeCobranza} onVer={verReservacion} />}
             <MenuUsuario auth={auth} onLogout={handleLogout} />
           </div>
         </header>
@@ -462,7 +500,7 @@ export default function App() {
             {activeTab === 'prospectos' && auth.rol !== 'superAdmin' && <Prospectos />}
             {activeTab === 'empresas' && auth.rol === 'superAdmin' && <Empresas />}
             {activeTab === 'proveedores' && auth.rol !== 'superAdmin' && <Proveedores />}
-            {activeTab === 'reservaciones' && auth.rol !== 'superAdmin' && <Reservaciones clienteInicial={clienteParaReservar} onAbonar={abonarDesdeCobranza} onPagarProveedor={pagarProveedorDesde} />}
+            {activeTab === 'reservaciones' && auth.rol !== 'superAdmin' && <Reservaciones clienteInicial={clienteParaReservar} fichaInicial={fichaParaVer} onAbonar={abonarDesdeCobranza} onPagarProveedor={pagarProveedorDesde} />}
             {activeTab === 'pagos' && auth.rol !== 'superAdmin' && <Pagos reservaInicial={reservaParaAbonar} pestanaInicial={pestanaPagos} />}
             {activeTab === 'cobranza' && auth.rol !== 'superAdmin' && <Cobranza onAbonar={abonarDesdeCobranza} />}
             {activeTab === 'pagoProveedores' && auth.rol !== 'superAdmin' && <PagoProveedores onPagar={pagarProveedorDesde} />}

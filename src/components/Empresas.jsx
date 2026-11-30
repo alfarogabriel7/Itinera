@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { empresasApi } from '../api';
 import PageHeader from './common/PageHeader';
-import { Building2, Plus, X, Save, Search, Eye, Pencil, Trash2, Mail, Phone, ImagePlus } from 'lucide-react';
+import { Building2, Plus, X, Save, Search, Eye, Pencil, Trash2, Phone, ImagePlus } from 'lucide-react';
 import FichaDetalle from './common/FichaDetalle';
 import ListadoAdaptable from './common/ListadoAdaptable';
 import { confirmar } from '../utils/confirmar';
@@ -26,7 +26,9 @@ const etiquetasEmpresa = (e) => {
 import { telefono } from '../utils/formato';
 import Paginacion, { SelectorPorPagina } from './common/Paginacion';
 import { useListadoRemoto } from '../hooks/useListadoRemoto';
-import { soloLetras, soloLetrasYNumeros, soloTelefono, soloCorreo, soloDireccion, soloCodigoPostal, soloRFC } from '../utils/validadores';
+import { soloLetras, soloLetrasYNumeros, soloTelefono, soloDireccion, soloCodigoPostal, soloRFC } from '../utils/validadores';
+import CampoCorreo from './common/CampoCorreo';
+import { errorCorreo } from '../../database/validaciones/correo.js';
 import SelectorRemoto from './common/SelectorRemoto';
 import { ESTADOS_MEXICO } from '../../database/catalogos/estados.js';
 import { TEMAS, TEMA_PREDETERMINADO, normalizarTema } from '../../database/catalogos/temas.js';
@@ -117,6 +119,8 @@ export default function Empresas() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const { _id, ...payload } = form;
+    const problemaCorreo = errorCorreo(payload.correo);
+    if (problemaCorreo) { avisarError(problemaCorreo); return; }
     setGuardando(true);
     try {
       const guardada = _id ? await empresasApi.update(_id, payload) : await empresasApi.create(payload);
@@ -222,14 +226,8 @@ export default function Empresas() {
             <input type="text" required placeholder="Ej. Viajes del Bajío" className={inputClass}
               value={form.nombreEmpresa} onChange={e => setForm({ ...form, nombreEmpresa: soloLetras(e.target.value) })} />
           </div>
-          <div>
-            <label className={labelClass}>Correo electrónico</label>
-            <div className="relative">
-              <input type="text" placeholder="Ej. contacto@empresa.com" className={`${inputClass} pr-9`}
-                value={form.correo} onChange={e => setForm({ ...form, correo: soloCorreo(e.target.value) })} />
-              <Mail size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            </div>
-          </div>
+          <CampoCorreo id="empresa-correo" placeholder="Ej. contacto@empresa.com"
+            valor={form.correo} onCambio={correo => setForm(f => ({ ...f, correo }))} />
 
           <div>
             <label className={labelClass}>Nombre del titular</label>

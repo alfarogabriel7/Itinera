@@ -4,7 +4,8 @@ export const soloLetras = (v) => v.replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü
 export const soloTelefono = (v) => v.replace(/[^0-9]/g, '');
 // Solo dígitos (cuentas bancarias, CLABE).
 export const soloNumeros = (v) => v.replace(/[^0-9]/g, '');
-export const soloCorreo = (v) => v.replace(/[^A-Za-z0-9@.]/g, '');
+// Correo electrónico: no va aquí. La regla única está en
+// database/validaciones/correo.js; en formularios úsese <CampoCorreo>.
 // Dirección: letras (con acentos), números, espacios, punto y "#" (p.ej. "Av. Juárez #123").
 export const soloDireccion = (v) => v.replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü0-9\s.#]/g, '');
 // Código postal de México: solo números, máximo 5 dígitos.

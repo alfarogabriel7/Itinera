@@ -50,6 +50,9 @@ export const authApi = {
   login: (userId, password) => request('/auth/login', { method: 'POST', body: JSON.stringify({ userId, password }) }),
   logout: () => request('/auth/logout', { method: 'POST' }),
   renovar: () => request('/auth/renovar', { method: 'POST' }),
+  olvide: (userId) => request('/auth/olvide', { method: 'POST', body: JSON.stringify({ userId }) }),
+  validarEnlace: (token) => request('/auth/restablecer/validar', { method: 'POST', body: JSON.stringify({ token }) }),
+  restablecer: (token, password) => request('/auth/restablecer', { method: 'POST', body: JSON.stringify({ token, password }) }),
 };
 
 // Los listados están paginados en el servidor: reciben { pagina, porPagina, q, ...filtros }

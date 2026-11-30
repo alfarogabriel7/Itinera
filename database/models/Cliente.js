@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { NotaSeguimientoSchema } from './notas.js';
+import { campoCorreo } from '../validaciones/correo.js';
 
 const ClienteSchema = new mongoose.Schema(
   {
@@ -12,14 +13,9 @@ const ClienteSchema = new mongoose.Schema(
     tipoDocumento: { type: String, enum: { values: ['INE', 'Pasaporte', 'Cédula'], message: 'Tipo de documento inválido: usa INE, Pasaporte o Cédula.' } },
     // Pasaporte, INE o cédula: letras y números en mayúsculas (útil para vuelos internacionales).
     numeroDocumento: { type: String, trim: true, uppercase: true, maxlength: 20, match: [/^[A-Z0-9]*$/, 'El número de documento solo puede contener letras y números'] },
-    correo: {
-      type: String,
-      trim: true,
-      lowercase: true,
-      // El formulario manda '' cuando no hay correo: se guarda como "sin correo".
-      set: (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
-      match: [/^\S+@\S+\.\S+$/, 'Correo electrónico inválido'],
-    },
+    // Regla única de correo (database/validaciones/correo.js). El formulario
+    // manda '' cuando no hay correo: se guarda como "sin correo".
+    correo: campoCorreo(),
     telefono: { type: String, required: true, trim: true },
     direccion: { type: String, trim: true },
     fechaNacimiento: { type: Date },

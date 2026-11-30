@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { NotaSeguimientoSchema } from './notas.js';
+import { campoCorreo } from '../validaciones/correo.js';
 
 const { Schema } = mongoose;
 
@@ -10,12 +11,7 @@ const ProspectoSchema = new Schema(
     agente: { type: Schema.Types.ObjectId, ref: 'Agente', required: true },
 
     nombreCompleto: { type: String, required: true, trim: true, maxlength: 120 },
-    correo: {
-      type: String,
-      trim: true,
-      lowercase: true,
-      match: [/^\S+@\S+\.\S+$/, 'Correo electrónico inválido'],
-    },
+    correo: campoCorreo(), // regla única: database/validaciones/correo.js
     telefono: { type: String, required: true, trim: true },
     direccion: { type: String, trim: true },
     fechaNacimiento: { type: Date },

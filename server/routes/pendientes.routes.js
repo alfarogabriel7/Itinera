@@ -386,8 +386,10 @@ router.patch('/:id/posponer', async (req, res, next) => {
     }
     if (nueva < hoy) throw errorHttp(400, 'No se puede posponer a una fecha anterior a hoy.');
     const anterior = p.fecha.toISOString().slice(0, 10);
+    // Solo cuenta como "pospuesto" si la fecha se mueve hacia adelante (adelantarlo
+    // desde el tablero de "Mi día" no debe sumar).
+    if (nueva > p.fecha) p.pospuesto = (p.pospuesto || 0) + 1;
     p.fecha = nueva;
-    p.pospuesto = (p.pospuesto || 0) + 1;
     await p.save();
     await registrarCambios({ entidad: 'Pendiente', entidadId: p._id, empresa: p.empresa, anterior: { fecha: anterior }, nuevo: { fecha: nueva.toISOString().slice(0, 10) }, usuario: usuarioDeLaSesion(req) });
     res.json(aFila(await p.populate(POPULATE)));

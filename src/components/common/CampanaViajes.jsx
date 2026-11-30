@@ -6,7 +6,7 @@ import ProximosViajes from './ProximosViajes';
 // Campana del encabezado: el número de viajes que inician en los próximos 7
 // días y, al abrirla, la lista de próximos viajes a 30 días. El Agente ve los
 // que él vendió; el Administrador, los de toda la empresa.
-export default function CampanaViajes({ auth, onAbonar }) {
+export default function CampanaViajes({ auth, onAbonar, onVer }) {
   const esAgente = auth.rol === 'Agente';
   const [abierto, setAbierto] = useState(false);
   const [enSemana, setEnSemana] = useState(0);
@@ -55,7 +55,8 @@ export default function CampanaViajes({ auth, onAbonar }) {
             </div>
             <div className="max-h-[65vh] overflow-y-auto p-5">
               <ProximosViajes mios={esAgente} dias={30} conAgente={!esAgente}
-                onAbonar={(id) => { setAbierto(false); onAbonar(id); }} />
+                onAbonar={(id) => { setAbierto(false); onAbonar(id); }}
+                onVer={onVer && ((id) => { setAbierto(false); onVer(id); })} />
             </div>
           </div>
         </div>

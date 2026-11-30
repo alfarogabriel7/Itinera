@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, CreditCard, MessageCircle, PlaneTakeoff } from 'lucide-react';
+import { CheckCircle2, CreditCard, Eye, MessageCircle, PlaneTakeoff } from 'lucide-react';
 import { reservacionesApi } from '../../api';
 import { dinero, fechaViaje } from '../../utils/formato';
 import { EtiquetaViaje } from '../Cobranza';
@@ -8,6 +8,7 @@ import { EtiquetaViaje } from '../Cobranza';
 // los clientes en el radar. Se usa en "Mi panel" y en la campana de avisos.
 //   mios: solo las vendidas por el usuario · conAgente: mostrar quién vendió
 //   onAbonar(idReservacion): ir a Registro de Pagos con la reservación elegida
+//   onVer(idReservacion): abrir la ficha de la reservación
 
 // WhatsApp con un recordatorio del viaje (si hay saldo, también lo menciona).
 function whatsappViaje(f) {
@@ -21,7 +22,7 @@ function whatsappViaje(f) {
   return `https://wa.me/${numero}?text=${encodeURIComponent(mensaje)}`;
 }
 
-export default function ProximosViajes({ mios = false, dias = 30, conAgente = false, onAbonar }) {
+export default function ProximosViajes({ mios = false, dias = 30, conAgente = false, onAbonar, onVer }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
 
@@ -67,6 +68,12 @@ export default function ProximosViajes({ mios = false, dias = 30, conAgente = fa
                     className="rounded-lg border border-slate-200 p-1.5 text-emerald-600 hover:bg-white">
                     <MessageCircle size={14} />
                   </a>
+                )}
+                {onVer && (
+                  <button onClick={() => onVer(f.idReservacion)} title="Ver reservación"
+                    className="rounded-lg border border-slate-200 p-1.5 text-brand-petroleo hover:bg-white">
+                    <Eye size={14} />
+                  </button>
                 )}
                 {onAbonar && f.saldo > 0.005 && (
                   <button onClick={() => onAbonar(f.idReservacion)} title="Registrar abono"
