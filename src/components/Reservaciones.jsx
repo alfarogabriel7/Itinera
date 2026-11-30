@@ -58,11 +58,13 @@ const buscarProveedores = (q) => proveedoresApi.list({ q, estatus: 'Activo', ord
 
 // clienteInicial ({ id, nombre }): cliente precargado al llegar desde Clientes ("Generar reservación").
 // onAbonar(idReservacion): abre Registro de Pagos con esa reservación elegida.
-export default function Reservaciones({ clienteInicial = null, onAbonar, onPagarProveedor }) {
+// fichaInicial ({ id }): abrir directo la ficha de esa reservación (desde la campana).
+export default function Reservaciones({ clienteInicial = null, fichaInicial = null, onAbonar, onPagarProveedor }) {
   const sesion = obtenerSesion();
   const [guardando, setGuardando] = useState(false);
   // Reservación abierta en la ficha (pantalla completa); null = listado.
-  const [fichaId, setFichaId] = useState(null);
+  const [fichaId, setFichaId] = useState(fichaInicial?.id || null);
+  useEffect(() => { if (fichaInicial?.id) setFichaId(fichaInicial.id); }, [fichaInicial]);
 
   const [maestro, setMaestro] = useState(MAESTRO_VACIO);
   const [detalles, setDetalles] = useState([]);

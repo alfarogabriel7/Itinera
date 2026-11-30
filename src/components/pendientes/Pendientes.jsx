@@ -50,7 +50,9 @@ function TextoLiga({ p }) {
 }
 
 // Una fila de pendiente con sus acciones (hecho, WhatsApp, posponer, eliminar).
-export function FilaPendiente({ p, hoy, onCambio, mostrarResponsable = false, compacta = false }) {
+//   tarjeta: formato para columnas angostas (vista Canvas): el texto ocupa todo
+//   el ancho y la fecha y las acciones bajan a su propio renglón.
+export function FilaPendiente({ p, hoy, onCambio, mostrarResponsable = false, compacta = false, tarjeta = false }) {
   const [menu, setMenu] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const ref = useRef(null);
@@ -80,7 +82,7 @@ export function FilaPendiente({ p, hoy, onCambio, mostrarResponsable = false, co
           {hecho && <CheckCircle2 size={14} className="text-white" />}
         </span>
       </button>
-      <div className="min-w-0 flex-1 basis-56 space-y-1">
+      <div className={`min-w-0 flex-1 space-y-1 ${tarjeta ? 'basis-[calc(100%-3rem)]' : 'basis-56'}`}>
         <div className="flex flex-wrap items-center gap-2">
           <span className={`text-sm font-semibold ${hecho ? 'text-slate-500 line-through' : 'text-slate-800'}`}>{p.titulo}</span>
           <ChipTipo tipo={p.tipo} />
@@ -96,7 +98,7 @@ export function FilaPendiente({ p, hoy, onCambio, mostrarResponsable = false, co
         {p.detalle && <div className="truncate text-xs italic text-slate-400" title={p.detalle}>{p.detalle}</div>}
         {mostrarResponsable && p.agente && <div className="text-xs text-slate-400">Responsable: {p.agente.nombre}</div>}
       </div>
-      <span className={`whitespace-nowrap text-xs font-semibold ${vence.clase}`}>{vence.texto}</span>
+      <span className={`whitespace-nowrap text-xs font-semibold ${vence.clase} ${tarjeta ? 'flex-1 pl-9' : ''}`}>{vence.texto}</span>
       <div className="flex items-center gap-1.5">
         {/* Seguimiento de un pago por autorizar: lleva a Autorizaciones con ese pago. */}
         {p.autorizacion && !hecho && (

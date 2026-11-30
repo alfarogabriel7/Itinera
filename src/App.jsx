@@ -313,6 +313,9 @@ export default function App() {
   const [pestanaPagos, setPestanaPagos] = useState('cobros');
   // Cliente ({ id, nombre }) que Clientes manda preseleccionado al abrir Reservaciones.
   const [clienteParaReservar, setClienteParaReservar] = useState(null);
+  // Desde la campana: abrir Reservaciones directo en la ficha de una reservación.
+  // Es un objeto nuevo en cada clic para que vuelva a abrirse aunque sea la misma.
+  const [fichaParaVer, setFichaParaVer] = useState(null);
 
   // Usuario cuyo "Mi día" abre el Administrador desde "Pendientes del equipo".
   const [diaDe, setDiaDe] = useState('');
@@ -338,7 +341,15 @@ export default function App() {
     setReservaParaAbonar('');
     setPestanaPagos('cobros');
     setClienteParaReservar(null);
+    setFichaParaVer(null);
     setSidebarOpen(false);
+  };
+
+  const verReservacion = (idReservacion) => {
+    setClienteParaReservar(null);
+    setFichaParaVer({ id: idReservacion });
+    setActiveTab('reservaciones');
+    window.scrollTo({ top: 0 });
   };
 
   const abonarDesdeCobranza = (idReservacion) => {
@@ -476,7 +487,7 @@ export default function App() {
           </div>
           <div className="flex items-center gap-4">
             {/* El superAdmin no tiene reservaciones: sin campana de viajes. */}
-            {auth.rol !== 'superAdmin' && <CampanaViajes auth={auth} onAbonar={abonarDesdeCobranza} />}
+            {auth.rol !== 'superAdmin' && <CampanaViajes auth={auth} onAbonar={abonarDesdeCobranza} onVer={verReservacion} />}
             <MenuUsuario auth={auth} onLogout={handleLogout} />
           </div>
         </header>
@@ -489,7 +500,7 @@ export default function App() {
             {activeTab === 'prospectos' && auth.rol !== 'superAdmin' && <Prospectos />}
             {activeTab === 'empresas' && auth.rol === 'superAdmin' && <Empresas />}
             {activeTab === 'proveedores' && auth.rol !== 'superAdmin' && <Proveedores />}
-            {activeTab === 'reservaciones' && auth.rol !== 'superAdmin' && <Reservaciones clienteInicial={clienteParaReservar} onAbonar={abonarDesdeCobranza} onPagarProveedor={pagarProveedorDesde} />}
+            {activeTab === 'reservaciones' && auth.rol !== 'superAdmin' && <Reservaciones clienteInicial={clienteParaReservar} fichaInicial={fichaParaVer} onAbonar={abonarDesdeCobranza} onPagarProveedor={pagarProveedorDesde} />}
             {activeTab === 'pagos' && auth.rol !== 'superAdmin' && <Pagos reservaInicial={reservaParaAbonar} pestanaInicial={pestanaPagos} />}
             {activeTab === 'cobranza' && auth.rol !== 'superAdmin' && <Cobranza onAbonar={abonarDesdeCobranza} />}
             {activeTab === 'pagoProveedores' && auth.rol !== 'superAdmin' && <PagoProveedores onPagar={pagarProveedorDesde} />}
