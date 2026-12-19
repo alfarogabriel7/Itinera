@@ -51,7 +51,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
-3. **Script de copia de datos.** Copia todo de Mongo a Postgres y al final verifica que coincidan los conteos por tabla y las sumas de dinero por agencia y moneda. Primero se usa con la base local. Va antes que las rutas para que cada ruta se pueda comparar contra Mongo con los mismos datos.
+3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
 4. **Rutas, una por una.** Orden: auth y agentes → empresas → clientes y prospectos → proveedores → reservaciones → pagos → pendientes → reportes y comisiones. Cada ruta se compara contra la versión de Mongo con las mismas peticiones.
 5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
@@ -70,6 +70,30 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 | `database/pg/verificar.js` | `npm run pg:verificar` compara `esquema.js` contra la base y prueba tipos, formato, transacciones y el job. No deja datos. |
 
 Cambios al esquema: se agrega un archivo `003_...sql`, se actualiza `esquema.js` y se corren `npm run pg:migrar` y después `npm run pg:verificar`. Nunca se edita un `.sql` que ya se aplicó.
+
+## Copia de datos (fase 3)
+
+`database/postgres/copiar-desde-mongo.js`:
+
+| Comando | Qué hace |
+|---|---|
+| `npm run pg:copiar` | Copia todo a un Postgres vacío y luego verifica. |
+| `npm run pg:copiar -- --reemplazar` | Borra lo que haya en Postgres y copia de nuevo. |
+| `npm run pg:copiar -- --solo-verificar` | No copia nada; solo compara Mongo contra Postgres. |
+
+- **Mongo solo se lee.** Si `MONGODB_URI` no es local (por ejemplo, Atlas), el script exige `--permitir-remoto`. Leer producción requiere autorización explícita.
+- **Todo o nada.** La copia completa, incluido el borrado de `--reemplazar`, va en una sola transacción. Si un registro falla o el proceso se interrumpe, Postgres queda como estaba. Ambos casos se probaron.
+- **Errores.** Reporta cada registro que no cumple las reglas de la base, con su `_id` de Mongo y la regla que rompe, para poder corregirlo. Se detiene en la primera tabla con problemas, porque las siguientes fallarían solo por los registros que faltan. Nunca muestra datos sensibles: ni el hash de la contraseña ni los tokens.
+- **Verificación**, contra Mongo directamente:
+  - conteos de las 21 tablas, incluidos los subdocumentos;
+  - sumas de dinero por agencia y moneda, al centavo;
+  - cada reservación y cada cobro, uno por uno;
+  - cuadre de los acumulados (`abonado` y `pagado`) contra sus pagos.
+- **Datos antiguos:** convierte los formatos viejos que documenta `npm run migrar`: estatus "Inactivo", notas como texto, registros sin moneda y temas viejos. Las referencias opcionales a registros borrados se dejan vacías y se avisan; Mongo las permitía.
+- **IDs dentro de textos libres:** en la bitácora y en `pendientes.origen`, los ids de Mongo (ObjectId o texto de 24 hex) pasan a uuid.
+- **Archivos:** logos y comprobantes quedan con `ruta = 'mongo:<_id>'`, que indica que el archivo sigue en Mongo. La fase 5 los sube a Storage.
+
+Resultado con la base local: 1,145 registros en 5 s. Todo coincide y no hay acumulados descuadrados. Un pendiente apuntaba a un cliente borrado.
 
 ## Pendiente de confirmar
 
