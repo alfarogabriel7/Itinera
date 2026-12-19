@@ -52,7 +52,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
-4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas → clientes y prospectos → proveedores → reservaciones → pagos → pendientes → reportes y comisiones.
+4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos → proveedores → reservaciones → pagos → pendientes → reportes y comisiones.
 5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
@@ -121,7 +121,24 @@ Cambios al esquema: se agrega un archivo `003_...sql`, se actualiza `esquema.js`
 
 Para que la comparación sea justa, normaliza lo que siempre difiere: ids de Mongo convertidos a uuid, ids y fechas de lo creado durante la prueba, y tokens. Cada paso declara el status que espera; así, si ambos lados fallan igual (por ejemplo, un 401 en todo), no pasa por "igual". Se comprobó que detecta diferencias plantando un error a propósito.
 
-Resultado: auth (21 pasos) y agentes (48 pasos) dan **69 de 69 iguales**. Cubren roles, filtros, búsqueda, paginación, alta, edición, baja, permisos, validaciones, cambio de contraseña y cierre de sesiones.
+- **Texto vacío.** Un campo con texto vacío se trata igual que un campo ausente: Mongo guarda `''` y Postgres guarda `null`. Para la pantalla es lo mismo.
+- **Bitácora.** Al final, la comparación revisa la bitácora escrita durante la prueba en las dos bases. Compara los registros como conjunto y reemplaza los ids nuevos por `<nuevo>`.
+
+| Módulo | Pasos | Resultado |
+|---|---|---|
+| auth | 21 | iguales |
+| agentes | 48 | iguales |
+| empresas | 31 | iguales, salvo 1 diferencia esperada |
+| Mi agencia | 16 | iguales |
+| bitácora escrita (20 registros) | — | iguales |
+
+**Total: 116 iguales y 1 diferencia esperada:** el mensaje de un campo obligatorio, que Mongoose da en inglés y ahora sale en español.
+
+### Rarezas de Mongo que se conservan a propósito
+
+Por ahora no se corrigen, para no mezclar cambios de comportamiento con el cambio de base. Se corrigen después de la migración:
+
+- En "Mi agencia", **borrar un campo no queda en la bitácora**: el valor nuevo ausente no se considera cambio.
 
 Resultado con la base local: 1,145 registros en 5 s. Todo coincide y no hay acumulados descuadrados. Un pendiente apuntaba a un cliente borrado.
 

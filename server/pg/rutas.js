@@ -2,12 +2,16 @@
 // responden 501 cuando el servidor corre con BASE_DATOS=postgres (ver server/app.js).
 import authRouter from './rutas/auth.routes.js';
 import agentesRouter from './rutas/agentes.routes.js';
+import empresasRouter from './rutas/empresas.routes.js';
+import miAgenciaRouter from './rutas/miAgencia.routes.js';
 
 export { authRouter };
 export { requireAuth } from './auth.js';
 
 export const routers = {
   agentes: agentesRouter,
+  empresas: empresasRouter,
+  miAgencia: miAgenciaRouter,
 };
 
 // Errores de Postgres -> respuestas HTTP (los equivalentes de los de Mongo).

@@ -85,7 +85,8 @@ function crearNormalizador(lado, inicio) {
     if (Array.isArray(valor)) return valor.map((v) => normalizar(v));
     if (valor && typeof valor === 'object') {
       const salida = {};
-      for (const [k, v] of Object.entries(valor)) if (k !== '__v') salida[k] = normalizar(v, k);
+      // __v no se compara; texto vacío = campo ausente (Mongo guarda '', Postgres null).
+      for (const [k, v] of Object.entries(valor)) if (k !== '__v' && v !== '') salida[k] = normalizar(v, k);
       return salida;
     }
     if (typeof valor !== 'string') return valor;
@@ -111,6 +112,61 @@ function diferencias(a, b, ruta = '') {
   }
   const corto = (v) => (v === undefined ? '(no viene)' : JSON.stringify(v)?.slice(0, 120));
   return [`${ruta || '.'}: Mongo ${corto(a)} ≠ Postgres ${corto(b)}`];
+}
+
+// --- Bitácora ------------------------------------------------------------------
+// Lo que cada acción escribió en la bitácora no se ve en las respuestas: se
+// compara directo en las dos bases (registros creados durante la prueba). Se
+// comparan como conjunto (el orden entre registros del mismo milisegundo puede
+// variar) y los ids de registros nuevos se reemplazan por '<nuevo>'.
+async function compararBitacora() {
+  const marca = (lado) => (v) => {
+    const texto = v?._bsontype === 'ObjectId' ? String(v) : v;
+    if (typeof texto !== 'string') return texto;
+    if (lado === 'mongo' && OBJECT_ID.test(texto)) {
+      return parseInt(texto.slice(0, 8), 16) * 1000 >= inicio - 1000 ? '<nuevo>' : uuidDesdeObjectId(texto);
+    }
+    if (lado === 'postgres' && UUID.test(texto) && !texto.startsWith('00000000-')) return '<nuevo>';
+    return texto;
+  };
+  const clave = (lado, b) => {
+    const m = marca(lado);
+    return JSON.stringify([b.entidad, m(b.entidadId), m(b.empresa), b.campo, m(b.valorAnterior), m(b.valorNuevo), b.usuario?.userId]);
+  };
+
+  const conn = await mongoose.createConnection(CLON).asPromise();
+  const deMongo = (await conn.db.collection('bitacoras').find({ fecha: { $gte: new Date(inicio) } }).toArray())
+    .map((b) => clave('mongo', b));
+  await conn.close();
+
+  const { default: postgres } = await import('postgres');
+  const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1, onnotice: () => {} });
+  const dePg = (await sql`select entidad, entidad_id::text, empresa_id::text, campo, valor_anterior, valor_nuevo, usuario from bitacora where fecha >= ${new Date(inicio)}`)
+    .map((b) => clave('postgres', { entidad: b.entidad, entidadId: b.entidad_id, empresa: b.empresa_id, campo: b.campo,
+      valorAnterior: b.valor_anterior, valorNuevo: b.valor_nuevo, usuario: b.usuario }));
+  await sql.end();
+
+  const restar = (a, b) => {
+    const resto = [...b];
+    return a.filter((x) => {
+      const i = resto.indexOf(x);
+      if (i === -1) return true;
+      resto.splice(i, 1);
+      return false;
+    });
+  };
+  const soloMongo = restar(deMongo, dePg);
+  const soloPg = restar(dePg, deMongo);
+  console.log('\n== Bitácora escrita durante la prueba');
+  if (!soloMongo.length && !soloPg.length) {
+    totalOk++;
+    console.log(`  OK    ${deMongo.length} registros iguales en las dos bases`);
+  } else {
+    totalFallas++;
+    console.log(`  FALLA Mongo ${deMongo.length} registros, Postgres ${dePg.length}`);
+    soloMongo.slice(0, 10).forEach((x) => console.log(`          solo en Mongo:    ${x}`));
+    soloPg.slice(0, 10).forEach((x) => console.log(`          solo en Postgres: ${x}`));
+  }
 }
 
 // --- Ejecución -----------------------------------------------------------------
@@ -192,6 +248,7 @@ try {
       }
     }
   }
+  await compararBitacora();
 } catch (err) {
   totalFallas++;
   console.error('\nERROR:', err.message);
