@@ -1,7 +1,7 @@
 // Equivalentes en Postgres de server/middleware/tenant.js y utils/paginacion.js.
 // Las reglas de "quién ve qué" son las mismas; aquí producen condiciones SQL
 // de Drizzle en vez de filtros de Mongo.
-import { and, eq, sql, count } from 'drizzle-orm';
+import { and, eq, inArray, sql, count } from 'drizzle-orm';
 import { esUuid } from '../../database/pg/ids.js';
 import { errorHttp } from '../middleware/tenant.js';
 import { leerPaginacion, sobre } from '../utils/paginacion.js';
@@ -41,6 +41,17 @@ export function perteneceAlAlcance(fila, req, { porAgente = false } = {}) {
   if (String(fila.empresaId ?? '') !== String(req.agente.empresa || '')) return false;
   if (porAgente && req.agente.rol === 'Agente') return String(fila.agenteId) === String(req.agente.id);
   return true;
+}
+
+// Integridad entre empresas: todos los ids existen en `tabla` y son de `empresa`
+// (más las condiciones de `extra`). Si no, 400 con `mensaje`.
+export async function asegurarMismaEmpresa(ejecutor, tabla, ids, empresa, mensaje, extra) {
+  const unicos = [...new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean).map(String))];
+  if (!unicos.length) return;
+  if (!unicos.every((id) => esUuid(id))) throw errorHttp(400, mensaje);
+  const [{ total }] = await ejecutor.select({ total: count() }).from(tabla)
+    .where(and(inArray(tabla.id, unicos), eq(tabla.empresaId, empresa), extra));
+  if (Number(total) !== unicos.length) throw errorHttp(400, mensaje);
 }
 
 // Búsqueda de texto: sin acentos ni mayúsculas, como regexBusqueda de Mongo.

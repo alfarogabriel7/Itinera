@@ -85,8 +85,14 @@ function crearNormalizador(lado, inicio) {
     if (Array.isArray(valor)) return valor.map((v) => normalizar(v));
     if (valor && typeof valor === 'object') {
       const salida = {};
-      // __v no se compara; texto vacío = campo ausente (Mongo guarda '', Postgres null).
-      for (const [k, v] of Object.entries(valor)) if (k !== '__v' && v !== '') salida[k] = normalizar(v, k);
+      // __v no se compara; texto vacío o null = campo ausente (Mongo guarda '' o
+      // null, Postgres null y la API lo omite).
+      // Llaves en orden alfabético: los marcadores <nuevo-N> no dependen del
+      // orden en que cada base arma el JSON.
+      for (const k of Object.keys(valor).sort()) {
+        const v = valor[k];
+        if (k !== '__v' && v !== '' && v !== null) salida[k] = normalizar(v, k);
+      }
       return salida;
     }
     if (typeof valor !== 'string') return valor;
@@ -98,6 +104,15 @@ function crearNormalizador(lado, inicio) {
     if (OBJECT_ID.test(valor)) return uuidDesdeObjectId(valor);
     if (ISO.test(valor) && Date.parse(valor) >= inicio - 1000) return '<ahora>';
     return valor;
+  };
+  // Para pasos con diferencia esperada en los ids: los marcadores que asignen
+  // se descartan, para no desfasar la numeración de los pasos siguientes.
+  normalizar.aislado = (valor) => {
+    const antes = new Map(nuevos);
+    const salida = normalizar(valor);
+    nuevos.clear();
+    antes.forEach((v, k) => nuevos.set(k, v));
+    return salida;
   };
   return normalizar;
 }
@@ -227,7 +242,10 @@ try {
         if (paso.guardar) paso.guardar(c, r);
         respuestas.push(r);
       }
-      const [m, p] = respuestas.map((r, i) => ({ status: r.status, cuerpo: normalizadores[lados[i].lado](r.cuerpo) }));
+      const [m, p] = respuestas.map((r, i) => {
+        const n = normalizadores[lados[i].lado];
+        return { status: r.status, cuerpo: paso.idsAislados ? n.aislado(r.cuerpo) : n(r.cuerpo) };
+      });
       const difs = diferencias(m, p);
       // Status y tamaño de la respuesta: para notar si ambos lados "coinciden" fallando igual.
       const resumen = `${m.status}${Array.isArray(m.cuerpo?.datos) ? ` · ${m.cuerpo.datos.length} de ${m.cuerpo.total}` : ''}`;

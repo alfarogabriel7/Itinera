@@ -52,7 +52,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
-4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos → proveedores → reservaciones → pagos → pendientes → reportes y comisiones.
+4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores → reservaciones → pagos → pendientes → reportes y comisiones.
 5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
@@ -104,6 +104,8 @@ Cambios al esquema: se agrega un archivo `003_...sql`, se actualiza `esquema.js`
 - **Mejoras respecto a Mongo:**
   - Cada alta, edición o baja se guarda junto con su bitácora en una sola transacción.
   - Restablecer la contraseña marca el enlace como usado y cambia la contraseña en una sola transacción.
+  - Convertir un prospecto (crear el cliente, copiarle el seguimiento, cerrar las acciones del prospecto y ligar sus pendientes) va en una sola transacción y bloquea la fila: si algo falla no queda un cliente a medias, y dos clics simultáneos no crean dos clientes.
+  - Las notas de seguimiento ahora están en sus propias tablas (`notas_seguimiento` y `acciones_nota`); la API las sigue entregando anidadas, igual que antes.
 - **Errores de Postgres → HTTP** (`respuestaErrorPg`):
   - único repetido → 409, con el mismo mensaje que el error 11000 de Mongo;
   - llave foránea → 400;
@@ -130,15 +132,31 @@ Para que la comparación sea justa, normaliza lo que siempre difiere: ids de Mon
 | agentes | 48 | iguales |
 | empresas | 31 | iguales, salvo 1 diferencia esperada |
 | Mi agencia | 16 | iguales |
-| bitácora escrita (20 registros) | — | iguales |
+| clientes | 66 | iguales, salvo 6 diferencias esperadas |
+| prospectos | 47 | iguales, salvo 4 diferencias esperadas |
+| bitácora escrita (41 registros) | — | iguales |
 
-**Total: 116 iguales y 1 diferencia esperada:** el mensaje de un campo obligatorio, que Mongoose da en inglés y ahora sale en español.
+**Total: 219 iguales y 11 diferencias esperadas:**
+
+- 10 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
+- 1 es de ids: si el formulario manda una nota con el `_id` de una nota de **otro** cliente, Mongoose reutiliza ese id y quedan ids duplicados entre registros. En Postgres el id es llave primaria, así que la nota recibe uno nuevo. Las notas propias conservan sus ids igual que antes.
+
+Además se revisó directo en la base que, al convertir un prospecto, sus pendientes quedan ligados al cliente nuevo (la ruta de pendientes aún no está migrada, así que la API no lo muestra).
+
+Otros detalles de la comparación:
+
+- `null` se trata igual que un campo ausente (Mongo devuelve `fechaNacimiento: null` en algún cliente; Postgres lo omite).
+- Los marcadores `<nuevo-N>` se asignan recorriendo las llaves en orden alfabético, para que no dependan del orden en que cada base arma el JSON.
+- Un paso con `idsAislados` descarta los marcadores que asigne, para no desfasar la numeración de los pasos siguientes.
 
 ### Rarezas de Mongo que se conservan a propósito
 
 Por ahora no se corrigen, para no mezclar cambios de comportamiento con el cambio de base. Se corrigen después de la migración:
 
 - En "Mi agencia", **borrar un campo no queda en la bitácora**: el valor nuevo ausente no se considera cambio.
+- La bitácora de clientes y prospectos compara contra lo que llega en el body **sin normalizar** (por ejemplo, `' León '` contra `'León'`, o la fecha como texto contra la fecha guardada). Puede registrar como cambio algo que no cambió.
+- El formulario de seguimiento no reenvía `migradaAPendiente`, así que esa marca se pierde al guardar las notas de un cliente o prospecto.
+- Las notas y acciones de seguimiento siguen fuera de la bitácora (solo se registran los campos simples).
 
 Resultado con la base local: 1,145 registros en 5 s. Todo coincide y no hay acumulados descuadrados. Un pendiente apuntaba a un cliente borrado.
 
