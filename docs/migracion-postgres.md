@@ -50,14 +50,28 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 ## Fases
 
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
-2. **Conexión y capa de datos.** Se usará Drizzle ORM con el pooler de Supabase, que es el adecuado para funciones serverless de Vercel. Se harán utilidades para transacciones y para traducir de snake_case a camelCase con `_id`.
-3. **Rutas, una por una.** Orden: auth y agentes → empresas → clientes y prospectos → proveedores → reservaciones → pagos → pendientes → reportes y comisiones. Cada ruta se compara contra la versión de Mongo con las mismas peticiones.
-4. **Archivos a Storage.** Comprobantes y logos.
-5. **Script de migración de datos.** Copia todo de Mongo a Postgres y al final verifica que coincidan los conteos por tabla y las sumas de dinero por agencia y moneda. Se prueba primero con la base local.
+2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
+3. **Script de copia de datos.** Copia todo de Mongo a Postgres y al final verifica que coincidan los conteos por tabla y las sumas de dinero por agencia y moneda. Primero se usa con la base local. Va antes que las rutas para que cada ruta se pueda comparar contra Mongo con los mismos datos.
+4. **Rutas, una por una.** Orden: auth y agentes → empresas → clientes y prospectos → proveedores → reservaciones → pagos → pendientes → reportes y comisiones. Cada ruta se compara contra la versión de Mongo con las mismas peticiones.
+5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
 
+## Piezas de la fase 2
+
+| Archivo | Para qué |
+|---|---|
+| `database/pg/conexion.js` | `db()` abre una sola conexión por proceso hacia el pooler. `transaccion(fn)` guarda todo o nada. |
+| `database/pg/esquema.js` | Las tablas para Drizzle, en camelCase. La traducción a snake_case la hace la conexión. |
+| `database/pg/ids.js` | Conversión entre ObjectId y uuid. `esUuid()` valida los ids de la URL. |
+| `database/pg/formato.js` | Pasa una fila al formato de la API: `_id`, nombres anteriores de las llaves, sin nulos. |
+| `database/postgres/aplicar.js` | `npm run pg:migrar` aplica los `NNN_*.sql` pendientes y los registra en `_migraciones`. |
+| `database/postgres/002_limpieza.sql` | Job de pg_cron que borra lo vencido cada 15 minutos. |
+| `database/pg/verificar.js` | `npm run pg:verificar` compara `esquema.js` contra la base y prueba tipos, formato, transacciones y el job. No deja datos. |
+
+Cambios al esquema: se agrega un archivo `003_...sql`, se actualiza `esquema.js` y se corren `npm run pg:migrar` y después `npm run pg:verificar`. Nunca se edita un `.sql` que ya se aplicó.
+
 ## Pendiente de confirmar
 
-- Región del proyecto en Supabase: la misma de las funciones de Vercel (ver Vercel → Settings → Functions).
+- Región: Supabase solo ofreció `us-west-2` (Oregon). Al salir a producción hay que mover las funciones de Vercel a `pdx1` (Portland) con `"regions": ["pdx1"]` en `vercel.json`, para que el servidor y la base queden cerca.
 - Si el checklist de documentos de una reservación sin abrir debe seguir creándose con la lista base. Se agregó `documentos_iniciados` para conservar el comportamiento actual.
