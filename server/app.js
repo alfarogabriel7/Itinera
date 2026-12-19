@@ -19,6 +19,12 @@ import miAgenciaRouter from './routes/miAgencia.routes.js';
 import autorizacionesRouter from './routes/autorizaciones.routes.js';
 import authRouter from './routes/auth.routes.js';
 import { requireAuth } from './middleware/auth.js';
+import * as pg from './pg/rutas.js';
+
+// Migración a Postgres (docs/migracion-postgres.md): con BASE_DATOS=postgres el
+// servidor usa las rutas de server/pg/. Las que aún no se migran responden 501
+// (nunca se mezcla una base con la otra).
+const usarPostgres = process.env.BASE_DATOS === 'postgres';
 
 // La app de Express sin arrancar servidor ni conexión: la usan tanto
 // server/index.js (local, `npm run server`) como api/index.js (función de Vercel).
@@ -56,37 +62,52 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '1mb' }));
 
-app.get('/api/health', (req, res) => res.json({ ok: true }));
+app.get('/api/health', (req, res) => res.json({ ok: true, ...(usarPostgres ? { base: 'postgres' } : {}) }));
 
 // Conexión bajo demanda: en serverless la primera petición de cada instancia
 // abre la conexión y las siguientes la reutilizan (ver database/connection.js).
-app.use('/api', (req, res, next) => {
-  connectDB().then(() => next(), next);
-});
+// En Postgres la conexión se abre sola en la primera consulta.
+if (!usarPostgres) {
+  app.use('/api', (req, res, next) => {
+    connectDB().then(() => next(), next);
+  });
+}
 
 // /api/auth (login) es público; todo lo demás bajo /api requiere sesión.
-app.use('/api/auth', authRouter);
-app.use('/api', requireAuth);
+app.use('/api/auth', usarPostgres ? pg.authRouter : authRouter);
+app.use('/api', usarPostgres ? pg.requireAuth : requireAuth);
 
-app.use('/api/clientes', clientesRouter);
-app.use('/api/proveedores', proveedoresRouter);
-app.use('/api/reservaciones', reservacionesRouter);
-app.use('/api/reservaciones', fichaReservacionRouter); // ficha: /:id/ficha, peticiones, documentos, notas
-app.use('/api/pagos', pagosRouter);
-app.use('/api/pagos-proveedor', pagosProveedorRouter);
-app.use('/api/agentes', agentesRouter);
-app.use('/api/empresas', empresasRouter);
-app.use('/api/prospectos', prospectosRouter);
-app.use('/api/bitacora', bitacoraRouter);
-app.use('/api/dashboard', dashboardRouter);
-app.use('/api/pendientes', pendientesRouter);
-app.use('/api/comisiones', comisionesRouter); // pago de comisiones a agentes (solo Administrador)
-app.use('/api/mi-agencia', miAgenciaRouter); // datos, logo y parámetros de la empresa (solo Administrador)
-app.use('/api/autorizaciones', autorizacionesRouter); // pagos por autorizar (solo Administrador)
+// [ruta, versión Mongo, nombre en server/pg/rutas.js]
+const RUTAS = [
+  ['/api/clientes', clientesRouter, 'clientes'],
+  ['/api/proveedores', proveedoresRouter, 'proveedores'],
+  ['/api/reservaciones', reservacionesRouter, 'reservaciones'],
+  ['/api/reservaciones', fichaReservacionRouter, 'fichaReservacion'], // ficha: /:id/ficha, peticiones, documentos, notas
+  ['/api/pagos', pagosRouter, 'pagos'],
+  ['/api/pagos-proveedor', pagosProveedorRouter, 'pagosProveedor'],
+  ['/api/agentes', agentesRouter, 'agentes'],
+  ['/api/empresas', empresasRouter, 'empresas'],
+  ['/api/prospectos', prospectosRouter, 'prospectos'],
+  ['/api/bitacora', bitacoraRouter, 'bitacora'],
+  ['/api/dashboard', dashboardRouter, 'dashboard'],
+  ['/api/pendientes', pendientesRouter, 'pendientes'],
+  ['/api/comisiones', comisionesRouter, 'comisiones'], // pago de comisiones a agentes (solo Administrador)
+  ['/api/mi-agencia', miAgenciaRouter, 'miAgencia'], // datos, logo y parámetros de la empresa (solo Administrador)
+  ['/api/autorizaciones', autorizacionesRouter, 'autorizaciones'], // pagos por autorizar (solo Administrador)
+];
+const noMigrada = (req, res) => res.status(501).json({ error: `Esta sección aún no está migrada a Postgres (${req.baseUrl}).` });
+for (const [ruta, routerMongo, nombre] of RUTAS) {
+  app.use(ruta, usarPostgres ? pg.routers[nombre] ?? noMigrada : routerMongo);
+}
 
 app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 
 app.use((err, req, res, next) => {
+  const errorPg = pg.respuestaErrorPg(err);
+  if (errorPg) {
+    if (errorPg[0] >= 500) console.error(err);
+    return res.status(errorPg[0]).json({ error: errorPg[1] });
+  }
   if (err.name === 'ValidationError') {
     const mensajes = Object.values(err.errors).map((e) => e.message);
     return res.status(400).json({ error: mensajes.join(' ') });

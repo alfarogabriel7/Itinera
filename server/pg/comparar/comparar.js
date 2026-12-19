@@ -1,0 +1,204 @@
+// npm run pg:comparar [-- agentes auth ...]
+//
+// Compara la API de Mongo contra la de Postgres con las mismas peticiones:
+//   1. Clona la base Mongo LOCAL en "rutana_comparacion" (la tuya no se toca).
+//   2. Copia ese clon a Postgres (DATABASE_URL; se reemplaza lo que haya).
+//   3. Levanta dos servidores: Mongo (4100) y Postgres (4101), ambos sobre el clon.
+//   4. Corre los escenarios (server/pg/comparar/escenarios/*.js) en los dos y
+//      compara status y cuerpo de cada respuesta, ya normalizados:
+//        - ids de Mongo -> uuid (misma conversión que la copia);
+//        - ids y fechas de registros creados durante la prueba -> marcadores;
+//        - tokens -> '<token>'; __v se ignora.
+// Al terminar borra el clon y detiene los servidores.
+import 'dotenv/config';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { readdirSync } from 'node:fs';
+import mongoose from 'mongoose';
+import { uuidDesdeObjectId } from '../../../database/pg/ids.js';
+
+const raiz = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+const ORIGEN = 'mongodb://localhost:27017/agencia_viajes';
+const CLON = 'mongodb://localhost:27017/rutana_comparacion';
+const PUERTOS = { mongo: 4100, postgres: 4101 };
+const soloModulos = process.argv.slice(2).filter((a) => !a.startsWith('-'));
+
+// --- Preparación ---------------------------------------------------------------
+async function clonarMongo() {
+  const conn = await mongoose.createConnection(ORIGEN, { serverSelectionTimeoutMS: 5000 }).asPromise();
+  const clon = conn.useDb('rutana_comparacion');
+  await clon.dropDatabase();
+  for (const { name } of await conn.db.listCollections().toArray()) {
+    const docs = await conn.db.collection(name).find({}).toArray();
+    if (docs.length) await clon.db.collection(name).insertMany(docs);
+    for (const indice of await conn.db.collection(name).indexes()) {
+      if (indice.name === '_id_') continue;
+      const { key, name: nombre, v, ns, ...opciones } = indice;
+      await clon.db.collection(name).createIndex(key, { name: nombre, ...opciones }).catch(() => {});
+    }
+  }
+  await conn.close();
+}
+
+async function borrarClon() {
+  const conn = await mongoose.createConnection(CLON).asPromise();
+  await conn.dropDatabase();
+  await conn.close();
+}
+
+function correr(args, env) {
+  return new Promise((ok, falla) => {
+    const p = spawn(process.execPath, args, { cwd: raiz, env: { ...process.env, ...env } });
+    let salida = '';
+    p.stdout.on('data', (d) => { salida += d; });
+    p.stderr.on('data', (d) => { salida += d; });
+    p.on('exit', (codigo) => (codigo === 0 ? ok(salida) : falla(new Error(salida))));
+  });
+}
+
+function levantar(nombre, env) {
+  const p = spawn(process.execPath, ['server/index.js'], { cwd: raiz, env: { ...process.env, ...env } });
+  let salida = '';
+  p.stdout.on('data', (d) => { salida += d; });
+  p.stderr.on('data', (d) => { salida += d; });
+  const listo = new Promise((ok, falla) => {
+    const t = setTimeout(() => falla(new Error(`El servidor ${nombre} no arrancó:\n${salida}`)), 30000);
+    p.stdout.on('data', () => { if (salida.includes('escuchando')) { clearTimeout(t); ok(); } });
+    p.on('exit', () => { clearTimeout(t); falla(new Error(`El servidor ${nombre} se cerró:\n${salida}`)); });
+  });
+  return { proceso: p, listo, salida: () => salida };
+}
+
+// --- Normalización -------------------------------------------------------------
+const OBJECT_ID = /^[0-9a-f]{24}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+
+function crearNormalizador(lado, inicio) {
+  const nuevos = new Map(); // id nuevo -> marcador, en orden de aparición
+  const esNuevo = (texto) => {
+    if (lado === 'mongo') return OBJECT_ID.test(texto) && parseInt(texto.slice(0, 8), 16) * 1000 >= inicio - 1000;
+    return UUID.test(texto) && !texto.startsWith('00000000-');
+  };
+  const normalizar = (valor, clave) => {
+    if (Array.isArray(valor)) return valor.map((v) => normalizar(v));
+    if (valor && typeof valor === 'object') {
+      const salida = {};
+      for (const [k, v] of Object.entries(valor)) if (k !== '__v') salida[k] = normalizar(v, k);
+      return salida;
+    }
+    if (typeof valor !== 'string') return valor;
+    if (clave === 'token') return '<token>';
+    if (esNuevo(valor)) {
+      if (!nuevos.has(valor)) nuevos.set(valor, `<nuevo-${nuevos.size + 1}>`);
+      return nuevos.get(valor);
+    }
+    if (OBJECT_ID.test(valor)) return uuidDesdeObjectId(valor);
+    if (ISO.test(valor) && Date.parse(valor) >= inicio - 1000) return '<ahora>';
+    return valor;
+  };
+  return normalizar;
+}
+
+// Diferencias entre dos valores ya normalizados: lista de "ruta: a ≠ b".
+function diferencias(a, b, ruta = '') {
+  if (JSON.stringify(a) === JSON.stringify(b)) return [];
+  if (a && b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b)) {
+    if (Array.isArray(a) && a.length !== b.length) return [`${ruta || '.'}: ${a.length} elementos ≠ ${b.length}`];
+    const claves = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return [...claves].flatMap((k) => diferencias(a[k], b[k], `${ruta}.${k}`));
+  }
+  const corto = (v) => (v === undefined ? '(no viene)' : JSON.stringify(v)?.slice(0, 120));
+  return [`${ruta || '.'}: Mongo ${corto(a)} ≠ Postgres ${corto(b)}`];
+}
+
+// --- Ejecución -----------------------------------------------------------------
+function cliente(lado, puerto) {
+  const sesiones = {};
+  const ids = {}; // valores guardados por los pasos (ids nuevos de este lado)
+  const id = (objectId) => (lado === 'mongo' ? objectId : uuidDesdeObjectId(objectId));
+  const pedir = async (metodo, ruta, cuerpo, token) => {
+    const r = await fetch(`http://localhost:${puerto}${ruta}`, {
+      method: metodo,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+    });
+    const texto = await r.text();
+    let json = null;
+    try { json = texto ? JSON.parse(texto) : null; } catch { json = texto; }
+    return { status: r.status, cuerpo: json };
+  };
+  return { lado, sesiones, ids, id, pedir };
+}
+
+const inicio = Date.now();
+const servidores = [];
+let totalOk = 0;
+let totalFallas = 0;
+const esperadas = [];
+try {
+  console.log('Preparando: clon de Mongo local → rutana_comparacion → Postgres…');
+  await clonarMongo();
+  await correr(['database/postgres/copiar-desde-mongo.js', '--reemplazar'], { MONGODB_URI: CLON });
+
+  const mongoSrv = levantar('Mongo', { MONGODB_URI: CLON, PORT: String(PUERTOS.mongo), BASE_DATOS: 'mongo' });
+  const pgSrv = levantar('Postgres', { BASE_DATOS: 'postgres', PORT: String(PUERTOS.postgres) });
+  servidores.push(mongoSrv, pgSrv);
+  await Promise.all([mongoSrv.listo, pgSrv.listo]);
+
+  const lados = [cliente('mongo', PUERTOS.mongo), cliente('postgres', PUERTOS.postgres)];
+  const normalizadores = { mongo: crearNormalizador('mongo', inicio), postgres: crearNormalizador('postgres', inicio) };
+
+  const carpeta = join(dirname(fileURLToPath(import.meta.url)), 'escenarios');
+  const archivos = readdirSync(carpeta).filter((f) => f.endsWith('.js')).sort()
+    // 01-auth siempre corre: los demás usan sus sesiones.
+    .filter((f) => !soloModulos.length || f.startsWith('01-') || soloModulos.some((m) => f.includes(m)));
+
+  for (const archivo of archivos) {
+    const { default: pasos } = await import(`./escenarios/${archivo}`);
+    console.log(`\n== ${archivo}`);
+    for (const paso of pasos) {
+      // Status esperado: explícito, o el "→ 4xx" del nombre, o 200 en las consultas GET.
+      paso.status ??= Number(paso.nombre.match(/→ (\d{3})/)?.[1]) || ((paso.metodo || 'GET') === 'GET' ? 200 : undefined);
+      // Cada paso se ejecuta en los dos lados con sus propios ids y sesiones.
+      const respuestas = [];
+      for (const c of lados) {
+        const ruta = typeof paso.ruta === 'function' ? paso.ruta(c) : paso.ruta;
+        const cuerpo = typeof paso.cuerpo === 'function' ? paso.cuerpo(c) : paso.cuerpo;
+        const token = paso.como ? c.sesiones[paso.como] : undefined;
+        const r = await c.pedir(paso.metodo || 'GET', ruta, cuerpo, token);
+        if (paso.guardar) paso.guardar(c, r);
+        respuestas.push(r);
+      }
+      const [m, p] = respuestas.map((r, i) => ({ status: r.status, cuerpo: normalizadores[lados[i].lado](r.cuerpo) }));
+      const difs = diferencias(m, p);
+      // Status y tamaño de la respuesta: para notar si ambos lados "coinciden" fallando igual.
+      const resumen = `${m.status}${Array.isArray(m.cuerpo?.datos) ? ` · ${m.cuerpo.datos.length} de ${m.cuerpo.total}` : ''}`;
+      if (paso.status && m.status !== paso.status) {
+        totalFallas++;
+        console.log(`  FALLA ${paso.nombre}: ambos respondieron ${m.status}, se esperaba ${paso.status}${m.cuerpo?.error ? ` (${m.cuerpo.error})` : ''}`);
+      } else if (!difs.length) {
+        totalOk++;
+        console.log(`  OK    ${paso.nombre.padEnd(58)} ${resumen}`);
+      } else if (paso.diferenciaEsperada) {
+        esperadas.push(`${paso.nombre}: ${paso.diferenciaEsperada}`);
+        console.log(`  ≈     ${paso.nombre} (diferencia esperada: ${paso.diferenciaEsperada})`);
+      } else {
+        totalFallas++;
+        console.log(`  FALLA ${paso.nombre}`);
+        difs.slice(0, 8).forEach((d) => console.log(`          ${d}`));
+        if (difs.length > 8) console.log(`          … y ${difs.length - 8} diferencias más`);
+      }
+    }
+  }
+} catch (err) {
+  totalFallas++;
+  console.error('\nERROR:', err.message);
+} finally {
+  for (const s of servidores) s.proceso.kill();
+  await borrarClon().catch(() => {});
+}
+
+console.log(`\n${totalOk} iguales, ${totalFallas} diferentes${esperadas.length ? `, ${esperadas.length} con diferencia esperada` : ''}.`);
+process.exitCode = totalFallas ? 1 : 0;

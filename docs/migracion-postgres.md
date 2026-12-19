@@ -52,7 +52,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
-4. **Rutas, una por una.** Orden: auth y agentes → empresas → clientes y prospectos → proveedores → reservaciones → pagos → pendientes → reportes y comisiones. Cada ruta se compara contra la versión de Mongo con las mismas peticiones.
+4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas → clientes y prospectos → proveedores → reservaciones → pagos → pendientes → reportes y comisiones.
 5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
@@ -92,6 +92,36 @@ Cambios al esquema: se agrega un archivo `003_...sql`, se actualiza `esquema.js`
 - **Datos antiguos:** convierte los formatos viejos que documenta `npm run migrar`: estatus "Inactivo", notas como texto, registros sin moneda y temas viejos. Las referencias opcionales a registros borrados se dejan vacías y se avisan; Mongo las permitía.
 - **IDs dentro de textos libres:** en la bitácora y en `pendientes.origen`, los ids de Mongo (ObjectId o texto de 24 hex) pasan a uuid.
 - **Archivos:** logos y comprobantes quedan con `ruta = 'mongo:<_id>'`, que indica que el archivo sigue en Mongo. La fase 5 los sube a Storage.
+
+## Rutas en Postgres (fase 4)
+
+- **Selección de base.** Con `BASE_DATOS=postgres`, el servidor usa las rutas de `server/pg/rutas/`. Las rutas que aún no están en `server/pg/rutas.js` responden **501**: nunca se mezcla una base con la otra. Sin esa variable, todo sigue igual, con Mongo.
+- **Estructura:**
+  - `server/pg/auth.js`: `requireAuth` y `revokeToken`. El JWT se comparte con la versión de Mongo.
+  - `server/pg/tenant.js`: condiciones por empresa y agente, búsqueda sin acentos (escapando `%` y `_`) y paginación con el mismo formato de siempre.
+  - `database/pg/modelos/*.js`: validación con los mensajes de Mongoose y formato de la API.
+  - `database/pg/bitacora.js`: misma interfaz de bitácora. Acepta `tx`, para que el registro de bitácora quede en la misma transacción que el cambio.
+- **Mejoras respecto a Mongo:**
+  - Cada alta, edición o baja se guarda junto con su bitácora en una sola transacción.
+  - Restablecer la contraseña marca el enlace como usado y cambia la contraseña en una sola transacción.
+- **Errores de Postgres → HTTP** (`respuestaErrorPg`):
+  - único repetido → 409, con el mismo mensaje que el error 11000 de Mongo;
+  - llave foránea → 400;
+  - CHECK o NOT NULL → 400;
+  - uuid mal formado → 400.
+
+### Comparación Mongo vs Postgres: `npm run pg:comparar [-- módulo]`
+
+`server/pg/comparar/comparar.js` funciona así:
+
+1. Clona el Mongo local en `rutana_comparacion`. `agencia_viajes` no se toca.
+2. Copia ese clon a Postgres.
+3. Levanta los dos servidores (4100 con Mongo y 4101 con Postgres).
+4. Corre los escenarios de `server/pg/comparar/escenarios/` en ambos y compara status y cuerpo de cada respuesta.
+
+Para que la comparación sea justa, normaliza lo que siempre difiere: ids de Mongo convertidos a uuid, ids y fechas de lo creado durante la prueba, y tokens. Cada paso declara el status que espera; así, si ambos lados fallan igual (por ejemplo, un 401 en todo), no pasa por "igual". Se comprobó que detecta diferencias plantando un error a propósito.
+
+Resultado: auth (21 pasos) y agentes (48 pasos) dan **69 de 69 iguales**. Cubren roles, filtros, búsqueda, paginación, alta, edición, baja, permisos, validaciones, cambio de contraseña y cierre de sesiones.
 
 Resultado con la base local: 1,145 registros en 5 s. Todo coincide y no hay acumulados descuadrados. Un pendiente apuntaba a un cliente borrado.
 

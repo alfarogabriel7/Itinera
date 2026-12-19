@@ -17,7 +17,8 @@
     "crear-superadmin": "node server/crear-superadmin.js",
     "pg:migrar": "node database/postgres/aplicar.js",
     "pg:verificar": "node database/pg/verificar.js",
-    "pg:copiar": "node database/postgres/copiar-desde-mongo.js"
+    "pg:copiar": "node database/postgres/copiar-desde-mongo.js",
+    "pg:comparar": "node server/pg/comparar/comparar.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
