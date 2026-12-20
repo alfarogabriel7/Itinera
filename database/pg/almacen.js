@@ -18,7 +18,10 @@ const LIMITE_BUCKET = 5 * 1024 * 1024;
 const bucket = () => process.env.SUPABASE_BUCKET || 'archivos';
 const carpetaLocal = () => process.env.ALMACEN_LOCAL || null;
 const supabase = () => {
-  const url = process.env.SUPABASE_URL?.replace(/\/+$/, '');
+  // Solo el dominio: tolera que se copie la URL de la API REST (…/rest/v1/).
+  const crudo = process.env.SUPABASE_URL?.trim();
+  let url = null;
+  try { url = crudo ? new URL(crudo).origin : null; } catch { url = null; }
   const llave = process.env.SUPABASE_SERVICE_ROLE_KEY;
   return url && llave ? { url, llave } : null;
 };
