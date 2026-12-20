@@ -1,8 +1,10 @@
 // Escenarios de /api/empresas (solo superAdmin). Usa las sesiones de 01-auth.js.
-// Las rutas del logo no se comparan: se migran en la fase 5.
+import { PNG, WEBP, SVG, grande } from '../archivos.js';
+
 const guardarIds = (c, r) => (r.cuerpo?.datos || []).forEach((e) => { c.ids[`empresa:${e.nombreEmpresa}`] = e._id; });
 const empresa = (nombre) => (c) => `/api/empresas/${c.ids[`empresa:${nombre}`]}`;
 const nueva = (c) => `/api/empresas/${c.ids.empresaNueva}`;
+const logoNueva = (c) => `/api/empresas/${c.ids.empresaNueva}/logo`;
 const base = {
   nombreEmpresa: 'Viajes Comparación', correo: 'Contacto@Comparacion.MX', nombreTitular: 'Titular Prueba',
   codigoPostal: '06700', direccion: 'Av. Prueba 123', colonia: 'Roma Norte', telefonoPrincipal: '5512345678',
@@ -41,6 +43,25 @@ export default [
   { nombre: 'dar de baja (sin agentes)', status: 200, metodo: 'PUT', ruta: nueva, como: 'superadmin', cuerpo: { estatus: 'Baja' } },
   { nombre: 'dar de baja con agentes activos → 409', metodo: 'PUT', ruta: empresa('Feliz Viaje Villa Insurgentes'), como: 'superadmin', cuerpo: { estatus: 'Baja' } },
   { nombre: 'editar empresa que no existe → 404', metodo: 'PUT', ruta: (c) => `/api/empresas/${c.id('0000000000000000000000ee')}`, como: 'superadmin', cuerpo: { ciudad: 'X' } },
+
+  // Logo (en Postgres, el archivo vive en Storage).
+  { nombre: 'logo: la nueva no tiene → 404', ruta: logoNueva, como: 'superadmin' },
+  { nombre: 'subir logo PNG', status: 200, metodo: 'PUT', ruta: logoNueva, como: 'superadmin', cuerpo: PNG },
+  { nombre: 'ver el logo de la nueva', ruta: logoNueva, como: 'superadmin' },
+  { nombre: 'detalle con los datos del logo', ruta: nueva, como: 'superadmin' },
+  { nombre: 'subir logo siendo Administrador → 403', metodo: 'PUT', ruta: logoNueva, como: 'admin', cuerpo: PNG },
+  { nombre: 'logo SVG → 400', metodo: 'PUT', ruta: logoNueva, como: 'superadmin', cuerpo: SVG },
+  { nombre: 'logo de más de 1 MB → 413', metodo: 'PUT', ruta: logoNueva, como: 'superadmin', cuerpo: grande(1.1) },
+  { nombre: 'logo de empresa que no existe → 404', metodo: 'PUT', ruta: (c) => `/api/empresas/${c.id('0000000000000000000000ee')}/logo`, como: 'superadmin', cuerpo: PNG },
+  { nombre: 'logo con id mal formado → 400', metodo: 'PUT', ruta: '/api/empresas/abc/logo', como: 'superadmin', cuerpo: PNG },
+  { nombre: 'ver el logo copiado de Mongo (Agente de la empresa)', ruta: (c) => `/api/empresas/${c.id('6ad1ae1676de311e591c6e41')}/logo`, como: 'laura' },
+  { nombre: 'ver el logo de otra empresa → 403', ruta: logoNueva, como: 'admin' },
+  { nombre: 'ver logo con id mal formado (superAdmin) → 400', ruta: '/api/empresas/abc/logo', como: 'superadmin' },
+  { nombre: 'quitar el logo', status: 204, metodo: 'DELETE', ruta: logoNueva, como: 'superadmin' },
+  { nombre: 'logo quitado → 404', ruta: logoNueva, como: 'superadmin' },
+  { nombre: 'quitar otra vez (sin cambios)', status: 204, metodo: 'DELETE', ruta: logoNueva, como: 'superadmin' },
+  { nombre: 'quitar logo de empresa que no existe → 404', metodo: 'DELETE', ruta: (c) => `/api/empresas/${c.id('0000000000000000000000ee')}/logo`, como: 'superadmin' },
+  { nombre: 'subir otro logo (WEBP), se borra con la empresa', status: 200, metodo: 'PUT', ruta: logoNueva, como: 'superadmin', cuerpo: WEBP },
 
   { nombre: 'borrar empresa con datos → 409', metodo: 'DELETE', ruta: empresa('Feliz Viaje Villa Insurgentes'), como: 'superadmin' },
   { nombre: 'borrar la nueva (vacía)', status: 204, metodo: 'DELETE', ruta: nueva, como: 'superadmin' },

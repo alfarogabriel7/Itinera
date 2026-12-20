@@ -7,6 +7,7 @@ import { Router } from 'express';
 import { and, asc, desc, eq, gt, gte, lt, lte, or, inArray, sql, sum } from 'drizzle-orm';
 import { db, transaccion } from '../../../database/pg/conexion.js';
 import { reservaciones, clientes, agentes, empresas, pagos } from '../../../database/pg/esquema.js';
+import { rutasComprobante } from '../comprobantes.js';
 import { registrarCambios, registrarEvento } from '../../../database/pg/bitacora.js';
 import { validarPago, limpiarReferencia, cargarComprobantes, cargarComprobante, aApi } from '../../../database/pg/modelos/pagos.js';
 import { logoDe } from '../../../database/pg/modelos/empresas.js';
@@ -378,9 +379,7 @@ router.patch('/:id/cancelar', async (req, res, next) => {
   }
 });
 
-// ---- Comprobantes de pago: el archivo pasa a Supabase Storage en la fase 5 ----
-const pendienteFase5 = (req, res) => res.status(501).json({ error: 'Los comprobantes aún no están migrados a Postgres (fase 5: Storage).' });
-router.put('/:id/comprobante', pendienteFase5);
-router.get('/:id/comprobante', pendienteFase5);
+// ---- Comprobantes de pago (mismas reglas que los de pagos a proveedores) ----
+rutasComprobante(router, { tabla: pagos, entidad: 'Pago' });
 
 export default router;

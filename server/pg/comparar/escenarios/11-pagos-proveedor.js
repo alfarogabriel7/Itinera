@@ -1,3 +1,4 @@
+import { pasosComprobante } from '../archivos.js';
 // Escenarios de pagos a proveedores (requiere las sesiones de 01-auth.js).
 // La empresa de admin/laura/sofia pide autorizar los pagos de los agentes:
 // lo de los agentes queda Pendiente y lo del Administrador se aplica directo.
@@ -102,8 +103,8 @@ export default [
   { nombre: 'pago de agente (directo, liquida)', status: 201, metodo: 'POST', ruta: API, como: 'laura', cuerpo: pago('laura', 'servLaura', { monto: 7306.2, formaPago: 'Efectivo' }) },
   { nombre: 'pago que rebasa por centavos → 400', metodo: 'POST', ruta: API, como: 'laura', cuerpo: pago('laura', 'servLaura', { monto: 0.01, formaPago: 'Efectivo' }) },
 
-  // Comprobantes: el archivo pasa a Storage en la fase 5.
-  { nombre: 'comprobante (Mongo: no tiene → 404)', ruta: (c) => `${API}/${c.ids.pendSofia}/comprobante`, como: 'admin', diferenciaEsperada: 'comprobantes: 501 hasta la fase 5 (Storage)' },
+  // Comprobantes (en Postgres, el archivo vive en Storage).
+  ...pasosComprobante(API, { pendiente: 'pendSofia', cancelado: 'pendLaura', sinComprobante: 'aplicado' }),
 
   // Estado final.
   { nombre: 'estado de cuenta final', ruta: cuenta('sofia'), como: 'admin' },

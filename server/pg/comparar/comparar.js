@@ -14,8 +14,9 @@ import 'dotenv/config';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { readdirSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readdirSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import { uuidDesdeObjectId } from '../../../database/pg/ids.js';
 
@@ -27,6 +28,8 @@ const soloModulos = process.argv.slice(2).filter((a) => !a.startsWith('-'));
 // --volcar: guarda las dos respuestas (ya normalizadas) de cada paso que falla, para revisarlas.
 const carpetaVolcado = process.argv.includes('--volcar') ? join(tmpdir(), 'rutana-comparar') : null;
 if (carpetaVolcado) mkdirSync(carpetaVolcado, { recursive: true });
+// Logos y comprobantes del lado Postgres: una carpeta local, nueva en cada corrida.
+const ALMACEN = join(tmpdir(), 'rutana-comparar-almacen');
 
 // --- Preparación ---------------------------------------------------------------
 async function clonarMongo() {
@@ -225,12 +228,34 @@ function cliente(lado, puerto) {
   const sesiones = {};
   const ids = {}; // valores guardados por los pasos (ids nuevos de este lado)
   const id = (objectId) => (lado === 'mongo' ? objectId : uuidDesdeObjectId(objectId));
-  const pedir = async (metodo, ruta, cuerpo, token) => {
+  // Un cuerpo Buffer se manda tal cual (archivos); cualquier otro, como JSON.
+  const pedir = async (metodo, ruta, cuerpo, token, cabeceras = {}) => {
+    const binario = Buffer.isBuffer(cuerpo);
     const r = await fetch(`http://localhost:${puerto}${ruta}`, {
       method: metodo,
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+      headers: {
+        'Content-Type': binario ? 'application/octet-stream' : 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...cabeceras,
+      },
+      body: cuerpo === undefined ? undefined : binario ? cuerpo : JSON.stringify(cuerpo),
     });
+    // Un archivo se compara por tipo, nombre, tamaño y huella (sha256), no byte por byte en pantalla.
+    const tipo = r.headers.get('content-type') || '';
+    if (r.ok && tipo && !tipo.includes('json')) {
+      const datos = Buffer.from(await r.arrayBuffer());
+      return {
+        status: r.status,
+        cuerpo: {
+          archivo: {
+            tipo, tamano: datos.length, sha256: createHash('sha256').update(datos).digest('hex'),
+            // El nombre del logo lleva el id de la empresa (ObjectId en Mongo, uuid en Postgres).
+            disposicion: r.headers.get('content-disposition')?.replace(/logo-[0-9a-f-]+/i, 'logo-<id empresa>'),
+            nosniff: r.headers.get('x-content-type-options'),
+          },
+        },
+      };
+    }
     const texto = await r.text();
     let json = null;
     try { json = texto ? JSON.parse(texto) : null; } catch { json = texto; }
@@ -247,10 +272,11 @@ const esperadas = [];
 try {
   console.log('Preparando: clon de Mongo local → rutana_comparacion → Postgres…');
   await clonarMongo();
-  await correr(['database/postgres/copiar-desde-mongo.js', '--reemplazar'], { MONGODB_URI: CLON });
+  rmSync(ALMACEN, { recursive: true, force: true });
+  await correr(['database/postgres/copiar-desde-mongo.js', '--reemplazar'], { MONGODB_URI: CLON, ALMACEN_LOCAL: ALMACEN });
 
   const mongoSrv = levantar('Mongo', { MONGODB_URI: CLON, PORT: String(PUERTOS.mongo), BASE_DATOS: 'mongo' });
-  const pgSrv = levantar('Postgres', { BASE_DATOS: 'postgres', PORT: String(PUERTOS.postgres) });
+  const pgSrv = levantar('Postgres', { BASE_DATOS: 'postgres', PORT: String(PUERTOS.postgres), ALMACEN_LOCAL: ALMACEN });
   servidores.push(mongoSrv, pgSrv);
   await Promise.all([mongoSrv.listo, pgSrv.listo]);
 
@@ -287,7 +313,7 @@ try {
         const ruta = typeof paso.ruta === 'function' ? paso.ruta(c) : paso.ruta;
         const cuerpo = typeof paso.cuerpo === 'function' ? paso.cuerpo(c) : paso.cuerpo;
         const token = paso.como ? c.sesiones[paso.como] : undefined;
-        const r = await c.pedir(paso.metodo || 'GET', ruta, cuerpo, token).catch((e) => {
+        const r = await c.pedir(paso.metodo || 'GET', ruta, cuerpo, token, paso.cabeceras).catch((e) => {
           throw new Error(`${paso.nombre} (${c.lado}): ${e.message}`, { cause: e.cause });
         });
         if (paso.guardar) paso.guardar(c, r);

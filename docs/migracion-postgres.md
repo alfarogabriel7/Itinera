@@ -52,8 +52,8 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
-4. **Rutas, una por una.** Hecho (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes y bitácora (hecho) → comisiones y dashboard (hecho). Ya no queda ninguna ruta respondiendo 501, salvo logos y comprobantes (fase 5).
-5. **Archivos a Storage.** Comprobantes y logos.
+4. **Rutas, una por una.** Hecho (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes y bitácora (hecho) → comisiones y dashboard (hecho). Ya no queda ninguna ruta respondiendo 501.
+5. **Archivos a Storage.** Hecho en código y probado con la carpeta local (ver "Archivos en Storage (fase 5)"). Falta probarlo contra Supabase: requiere SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en .env.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
 
@@ -91,7 +91,7 @@ Cambios al esquema: se agrega un archivo `003_...sql`, se actualiza `esquema.js`
   - cuadre de los acumulados (`abonado` y `pagado`) contra sus pagos.
 - **Datos antiguos:** convierte los formatos viejos que documenta `npm run migrar`: estatus "Inactivo", notas como texto, registros sin moneda y temas viejos. Las referencias opcionales a registros borrados se dejan vacías y se avisan; Mongo las permitía.
 - **IDs dentro de textos libres:** en la bitácora y en `pendientes.origen`, los ids de Mongo (ObjectId o texto de 24 hex) pasan a uuid.
-- **Archivos:** logos y comprobantes quedan con `ruta = 'mongo:<_id>'`, que indica que el archivo sigue en Mongo. La fase 5 los sube a Storage.
+- **Archivos:** los logos y comprobantes se suben al almacenamiento antes de copiar las filas, con una ruta fija por registro (repetir la copia los reemplaza, no los duplica). La verificación descarga cada uno y lo compara byte por byte contra Mongo. Con `--sin-archivos` no se suben y quedan con `ruta = 'mongo:<_id>'` (la API responde que no hay archivo).
 
 ## Rutas en Postgres (fase 4)
 
@@ -140,27 +140,26 @@ Para que la comparación sea justa, normaliza lo que siempre difiere: ids de Mon
 |---|---|---|
 | auth | 21 | iguales |
 | agentes | 48 | iguales |
-| empresas | 31 | iguales, salvo 1 diferencia esperada |
-| Mi agencia | 16 | iguales |
+| empresas (incluye logo) | 48 | iguales, salvo 1 diferencia esperada |
+| Mi agencia (incluye logo) | 30 | iguales |
 | clientes | 66 | iguales, salvo 6 diferencias esperadas |
 | prospectos | 47 | iguales, salvo 4 diferencias esperadas |
 | proveedores | 41 | iguales, salvo 6 diferencias esperadas |
 | reservaciones | 70 | iguales, salvo 7 diferencias esperadas |
 | ficha de reservación | 44 | iguales, salvo 1 diferencia esperada |
-| cobros al cliente | 68 | iguales, salvo 4 diferencias esperadas |
-| pagos a proveedores | 69 | iguales, salvo 3 diferencias esperadas |
+| cobros al cliente (incluye comprobantes) | 84 | iguales, salvo 3 diferencias esperadas |
+| pagos a proveedores (incluye comprobantes) | 85 | iguales, salvo 2 diferencias esperadas |
 | autorizaciones | 45 | iguales |
 | pendientes / Mi día (incluye el generador) | 67 | iguales, salvo 1 diferencia esperada |
 | consulta de bitácora | 16 | iguales |
 | comisiones | 50 | iguales |
 | dashboard (tablero, clientes, proveedores, resumen, panel del agente) | 46 | iguales |
-| bitácora escrita (153 registros) | — | iguales |
+| bitácora escrita (165 registros) | — | iguales |
 
-**Total: 711 iguales y 33 diferencias esperadas:**
+**Total: 776 iguales y 31 diferencias esperadas:**
 
 - 30 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
 - 1 es de ids: si el formulario manda una nota con el `_id` de una nota de **otro** cliente, Mongoose reutiliza ese id y quedan ids duplicados entre registros. En Postgres el id es llave primaria, así que la nota recibe uno nuevo. Las notas propias conservan sus ids igual que antes.
-- 2 son comprobantes de pago (cobros y pagos a proveedores): responden 501 hasta la fase 5 (Storage). Los metadatos del comprobante (nombre, tipo, tamaño) sí salen en los pagos.
 
 Además se revisó directo en la base que, al convertir un prospecto, sus pendientes quedan ligados al cliente nuevo (la ruta de pendientes aún no está migrada, así que la API no lo muestra). Igual con los cobros: un abono por autorizar crea el seguimiento para el Administrador, rechazarlo lo cierra, y `abonado` cuadra con la suma de los cobros aplicados en todas las reservaciones. Lo mismo con los pagos a proveedores: su seguimiento de autorización se crea y se cierra, y `pagado` cuadra con los pagos aplicados de cada servicio. Tras la bandeja de Autorizaciones, cada seguimiento abierto corresponde a un pago que sigue por autorizar, y los autorizados o rechazados quedan cerrados.
 
@@ -172,6 +171,7 @@ Otros detalles de la comparación:
 - Un paso con `ignorar: ['ruta.*.campo']` no compara esos campos. Se usa para el `_id` de la bitácora en la ficha: en Mongo es un ObjectId y en Postgres un número consecutivo.
 - Un paso con `ordenLibre: ['hoyLista']` reordena por contenido esa lista, pero solo dentro de los empates (mismo estatus, fecha y hora); el orden entre grupos se sigue comparando. Se usa en "Mi día": los pendientes que el generador crea hoy empatan, y su desempate (orden de alta, con las reglas corriendo en paralelo) no está definido ni en Mongo.
 - Un paso con `ajusteMongo` corrige directo en el clon de Mongo el efecto de un error conocido de Mongo, para que no contamine los pasos siguientes. No pasa por la API ni se compara. Hoy hay uno: el pendiente huérfano de la petición demasiado larga. Si ese pendiente ya no aparece, el paso falla y avisa.
+- **Archivos.** Del lado Postgres, el comparador usa una carpeta local nueva en cada corrida (`%TEMP%\rutana-comparar-almacen`, vía `ALMACEN_LOCAL`); la copia sube ahí el logo de Mongo. Un paso puede mandar un `Buffer` como cuerpo (con `cabeceras`, p. ej. `X-Nombre-Archivo`). Las respuestas que son archivo se comparan por tipo, tamaño, huella sha256 y cabeceras (`Content-Disposition`, `nosniff`); el id de la empresa en el nombre del logo se normaliza. Los archivos de prueba están en `server/pg/comparar/archivos.js`.
 - `npm run pg:comparar -- --volcar` guarda las dos respuestas de cada paso que falla en `%TEMP%\rutana-comparar\`.
 - Si un servidor no responde, el error dice en qué paso y de qué lado, y muestra la salida de los dos servidores.
 
@@ -195,6 +195,15 @@ Por ahora no se corrigen, para no mezclar cambios de comportamiento con el cambi
 - Las notas y acciones de seguimiento siguen fuera de la bitácora (solo se registran los campos simples).
 
 Resultado con la base local: 1,145 registros en 5 s. Todo coincide y no hay acumulados descuadrados. Un pendiente apuntaba a un cliente borrado.
+
+## Archivos en Storage (fase 5)
+
+- **Dónde viven.** Un bucket **privado** de Supabase Storage (`SUPABASE_BUCKET`, por defecto `archivos`). Rutas: `<empresa>/logo/<nombre>.<ext>` y `<empresa>/comprobantes/<id>.<ext>`. El navegador nunca baja del bucket: la API revisa permisos (los mismos de antes) y entrega el archivo con `nosniff` y `no-store`.
+- **Código.** `database/pg/almacen.js` habla con la API REST de Storage con `fetch` (sin dependencias nuevas) usando `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`, que solo existen en el servidor. Con `ALMACEN_LOCAL=<carpeta>` usa una carpeta en su lugar (comparador y pruebas). Sin ninguno de los dos, las rutas de archivos responden 503 y la copia se niega a correr (salvo `--sin-archivos`).
+- **Orden de cada cambio.** Subir el archivo nuevo, con nombre nuevo → transacción (fila + bitácora; la fila del pago o de la empresa se bloquea con `for update`) → borrar el archivo anterior. Si la transacción falla, se borra el nuevo; si borrar el anterior falla, solo queda un archivo sin uso, nunca un registro apuntando a un archivo que no existe. Borrar una empresa vacía también borra su logo.
+- **Bucket.** `npm run pg:copiar` lo crea si no existe (privado, 5 MB por archivo, solo PDF/JPG/PNG/WEBP) y se niega a usarlo si es público.
+- **Probado** con la carpeta local: 776 pasos iguales a Mongo (logos de Empresas y Mi agencia, comprobantes de cobros y de pagos a proveedores: subir, ver, reemplazar, quitar, permisos, tipos inválidos, tamaños), el logo de 752 KB copiado de Mongo llega idéntico (misma huella sha256), y al final la carpeta tiene exactamente los archivos que referencia Postgres (los reemplazados y borrados no dejan huérfanos).
+- **Pendiente:** correr `npm run pg:copiar -- --reemplazar` con las llaves de Supabase en `.env` para crear el bucket, subir los archivos y verificar contra Storage real. Mientras, la base de Supabase dev tiene rutas de la carpeta local del comparador.
 
 ## Pendiente de confirmar
 

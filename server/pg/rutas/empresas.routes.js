@@ -1,5 +1,5 @@
 // /api/empresas en Postgres. Mismo comportamiento que server/routes/empresas.routes.js.
-// Las rutas del logo (/:id/logo) se migran en la fase 5 junto con Storage.
+// El archivo del logo vive en Storage (ver server/pg/logo.js).
 import { Router } from 'express';
 import { and, eq, or, desc } from 'drizzle-orm';
 import { db, transaccion } from '../../../database/pg/conexion.js';
@@ -7,16 +7,27 @@ import { empresas, agentes, clientes, proveedores, prospectos, reservaciones } f
 import { registrarCambios, registrarEvento } from '../../../database/pg/bitacora.js';
 import { normalizar, validarEmpresa, aApi } from '../../../database/pg/modelos/empresas.js';
 import { normalizarTema } from '../../../database/catalogos/temas.js';
-import { soloCampos, usuarioDeLaSesion, idValido, busqueda, ordenDe, paginar, ascTexto, count } from '../tenant.js';
+import { soloCampos, usuarioDeLaSesion, idValido, idDe, busqueda, ordenDe, paginar, ascTexto, count } from '../tenant.js';
+import { LIMITE_LOGO, MSG_LIMITE_LOGO, tipoDeLogo, guardarLogo, quitarLogo, enviarLogo } from '../logo.js';
+import { leerArchivo } from '../../utils/archivos.js';
+import { borrarSinFallar } from '../../../database/pg/almacen.js';
 
 const CAMPOS = ['nombreEmpresa', 'correo', 'nombreTitular', 'codigoPostal', 'direccion', 'colonia', 'telefonoPrincipal', 'telefonoSecundario', 'rfc', 'ciudad', 'estado', 'pais', 'estatus', 'tema'];
 
 const router = Router();
 
-const pendienteFase5 = (req, res) => res.status(501).json({ error: 'El logo aún no está migrado a Postgres (fase 5: Storage).' });
-router.get('/:id/logo', pendienteFase5);
-router.put('/:id/logo', pendienteFase5);
-router.delete('/:id/logo', pendienteFase5);
+// El logo sí lo pueden leer los usuarios de la propia empresa (se imprime en
+// sus recibos); por eso esta ruta va antes del candado de superAdmin.
+router.get('/:id/logo', async (req, res, next) => {
+  try {
+    if (req.agente.rol !== 'superAdmin' && idDe(req.agente.empresa) !== req.params.id) {
+      return res.status(403).json({ error: 'No tienes permiso para ver el logo de esta empresa.' });
+    }
+    await enviarLogo(res, await buscarEmpresa(req.params.id));
+  } catch (err) {
+    next(err);
+  }
+});
 
 // El módulo de Empresas solo lo administra el superAdmin.
 router.use((req, res, next) => {
@@ -110,6 +121,29 @@ router.put('/:id', async (req, res, next) => {
   }
 });
 
+// PUT /api/empresas/:id/logo — el cuerpo es la imagen tal cual (PNG, JPG o WEBP).
+router.put('/:id/logo', leerArchivo(LIMITE_LOGO, MSG_LIMITE_LOGO), async (req, res, next) => {
+  try {
+    const tipo = tipoDeLogo(req.body);
+    const empresa = await buscarEmpresa(req.params.id);
+    if (!empresa) return res.status(404).json({ error: 'Empresa no encontrada' });
+    res.json(await guardarLogo(req, empresa, req.body, tipo));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/:id/logo', async (req, res, next) => {
+  try {
+    const empresa = await buscarEmpresa(req.params.id);
+    if (!empresa) return res.status(404).json({ error: 'Empresa no encontrada' });
+    await quitarLogo(req, empresa);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Solo se puede borrar una empresa vacía (dada de alta por error); si ya tiene
 // usuarios o datos, se da de baja.
 router.delete('/:id', async (req, res, next) => {
@@ -123,6 +157,8 @@ router.delete('/:id', async (req, res, next) => {
       return res.status(409).json({ error: 'La empresa ya tiene usuarios o información registrada; no se puede eliminar. Dala de baja.' });
     }
     await db().delete(empresas).where(eq(empresas.id, empresa.id));
+    // Su logo ya no lo usa nadie.
+    if (empresa.logoRuta) await borrarSinFallar(empresa.logoRuta);
     res.status(204).end();
   } catch (err) {
     next(err);

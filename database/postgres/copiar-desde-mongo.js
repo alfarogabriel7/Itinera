@@ -4,6 +4,11 @@
 //   npm run pg:copiar                      -> copia a una base vacía
 //   npm run pg:copiar -- --reemplazar      -> borra lo que haya en Postgres y copia de nuevo
 //   npm run pg:copiar -- --solo-verificar  -> no copia; solo compara Mongo contra Postgres
+//   npm run pg:copiar -- --sin-archivos    -> no sube logos ni comprobantes (quedan como "mongo:<id>")
+//
+// Archivos: los logos y comprobantes se suben al almacenamiento (Supabase Storage,
+// o ALMACEN_LOCAL; ver database/pg/almacen.js) ANTES de copiar las filas, con
+// rutas fijas por registro: repetir la copia los reemplaza, no los duplica.
 //
 // Seguridad:
 //   - Mongo solo se lee, nunca se modifica.
@@ -19,15 +24,22 @@ import mongoose from 'mongoose';
 import postgres from 'postgres';
 import { uuidDesdeObjectId, objectIdDesdeUuid } from '../pg/ids.js';
 import { normalizarTema } from '../catalogos/temas.js';
+import { asegurarBucket, subirArchivo, descargarArchivo, rutaLogo, rutaComprobante, modoAlmacen } from '../pg/almacen.js';
 
 const args = new Set(process.argv.slice(2));
 const REEMPLAZAR = args.has('--reemplazar');
 const SOLO_VERIFICAR = args.has('--solo-verificar');
+const SIN_ARCHIVOS = args.has('--sin-archivos');
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/agencia_viajes';
 const esLocal = /^mongodb:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(MONGODB_URI);
 if (!esLocal && !args.has('--permitir-remoto')) {
   console.error('MONGODB_URI no es una base local (¿producción?). Para leerla agrega --permitir-remoto.');
+  process.exit(1);
+}
+if (!SIN_ARCHIVOS && !modoAlmacen()) {
+  console.error('Falta configurar el almacenamiento de archivos (SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en .env, o ALMACEN_LOCAL).');
+  console.error('Para copiar sin logos ni comprobantes usa --sin-archivos.');
   process.exit(1);
 }
 if (!process.env.DATABASE_URL) {
@@ -98,7 +110,7 @@ async function leerMongo() {
 }
 
 // --- Transformación a filas de Postgres ---------------------------------------
-function transformar(m) {
+function transformar(m, rutas = { logos: new Map(), comprobantes: new Map() }) {
   const avisos = [];
   const filas = Object.fromEntries(TABLAS.map((t) => [t, []]));
   const existe = (lista) => new Set(lista.map((d) => String(d._id)));
@@ -124,8 +136,8 @@ function transformar(m) {
       telefono_principal: texto(e.telefonoPrincipal), telefono_secundario: texto(e.telefonoSecundario),
       rfc: texto(e.rfc)?.toUpperCase() ?? null, ciudad: texto(e.ciudad), estado: texto(e.estado),
       pais: texto(e.pais) || 'México', estatus: ESTATUS_ACTIVO(e.estatus), tema: normalizarTema(e.tema),
-      // El archivo del logo se sube a Storage en la fase 5; mientras, la ruta indica que sigue en Mongo.
-      logo_ruta: e.logo?.tipo ? `mongo:${e._id}` : null, logo_tipo: e.logo?.tipo ?? null,
+      // Sin archivo subido (--sin-archivos), la ruta indica que sigue en Mongo.
+      logo_ruta: e.logo?.tipo ? rutas.logos.get(String(e._id)) ?? `mongo:${e._id}` : null, logo_tipo: e.logo?.tipo ?? null,
       logo_tamano: e.logo?.tamano ?? null, logo_actualizado: fecha(e.logo?.actualizado),
       autorizar_pagos_clientes: Boolean(e.configuracion?.autorizarPagosClientes),
       autorizar_pagos_proveedores: Boolean(e.configuracion?.autorizarPagosProveedores),
@@ -280,8 +292,8 @@ function transformar(m) {
 
   for (const c of m.comprobantes) {
     filas.comprobantes.push({
-      // El archivo se sube a Storage en la fase 5; mientras, la ruta indica que sigue en Mongo.
-      id: id(c._id), empresa_id: id(c.empresa), ruta: `mongo:${c._id}`, nombre_archivo: texto(c.nombreArchivo) ?? 'comprobante',
+      // Sin archivo subido (--sin-archivos), la ruta indica que sigue en Mongo.
+      id: id(c._id), empresa_id: id(c.empresa), ruta: rutas.comprobantes.get(String(c._id)) ?? `mongo:${c._id}`, nombre_archivo: texto(c.nombreArchivo) ?? 'comprobante',
       tipo: c.tipo, tamano: Number(c.tamano) || 0, subido_por: actor(c.subidoPor),
       created_at: fecha(c.createdAt) || ahora, updated_at: fecha(c.updatedAt) || ahora,
     });
@@ -326,6 +338,69 @@ function transformar(m) {
   }
 
   return { filas, avisos };
+}
+
+// --- Archivos (logos y comprobantes) -----------------------------------------
+// Bytes de un campo binario de Mongo (Binary de BSON o Buffer).
+const bytes = (b) => {
+  if (b == null) return null;
+  if (Buffer.isBuffer(b)) return b;
+  if (b._bsontype === 'Binary') return Buffer.from(b.read(0, b.length()));
+  return Buffer.from(b);
+};
+
+// Recorre los archivos de Mongo uno por uno (sin cargarlos todos a memoria).
+async function recorrerArchivos(m, hacer) {
+  for (const e of m.empresas) {
+    const datos = e.logo?.tipo ? bytes(e.logo.datos) : null;
+    if (datos?.length) await hacer({ que: `logo de ${e.nombreEmpresa}`, clave: String(e._id), tipo: 'logo', ruta: rutaLogo(id(e._id), e.logo.tipo, 'copiado'), datos, mime: e.logo.tipo });
+  }
+  const cursor = mongoose.connection.db.collection('comprobantes').find({});
+  for await (const c of cursor) {
+    const datos = bytes(c.datos);
+    if (datos?.length) await hacer({ que: `comprobante ${c._id}`, clave: String(c._id), tipo: 'comprobante', ruta: rutaComprobante(id(c.empresa), id(c._id), c.tipo), datos, mime: c.tipo });
+  }
+}
+
+async function subirArchivos(m) {
+  const rutas = { logos: new Map(), comprobantes: new Map() };
+  if (SIN_ARCHIVOS) {
+    console.log('Archivos: NO se suben (--sin-archivos); logos y comprobantes quedan como "mongo:<id>".');
+    return rutas;
+  }
+  console.log(`Archivos: ${await asegurarBucket()}`);
+  let n = 0;
+  let bytesTotal = 0;
+  await recorrerArchivos(m, async (a) => {
+    await subirArchivo(a.ruta, a.datos, a.mime);
+    (a.tipo === 'logo' ? rutas.logos : rutas.comprobantes).set(a.clave, a.ruta);
+    n++;
+    bytesTotal += a.datos.length;
+  });
+  console.log(`  subidos ${n} archivo(s), ${(bytesTotal / 1024 / 1024).toFixed(1)} MB`);
+  return rutas;
+}
+
+// Cada archivo de Mongo debe estar en el almacenamiento, idéntico, en la ruta que guarda Postgres.
+async function verificarArchivos(sql, m) {
+  const fallas = [];
+  const rutasPg = new Map([
+    ...(await sql`select id::text, logo_ruta r from empresas where logo_tipo is not null`).map((f) => [`logo|${f.id}`, f.r]),
+    ...(await sql`select id::text, ruta r from comprobantes`).map((f) => [`comprobante|${f.id}`, f.r]),
+  ]);
+  let revisados = 0;
+  await recorrerArchivos(m, async (a) => {
+    revisados++;
+    const ruta = rutasPg.get(`${a.tipo}|${id(a.clave)}`);
+    if (!ruta) return fallas.push(`${a.que}: no tiene registro en Postgres`);
+    if (ruta.startsWith('mongo:')) return fallas.push(`${a.que}: no se subió al almacenamiento (ruta ${ruta})`);
+    const guardado = await descargarArchivo(ruta);
+    if (!guardado) return fallas.push(`${a.que}: no está en el almacenamiento (${ruta})`);
+    if (!guardado.equals(a.datos)) fallas.push(`${a.que}: el archivo guardado no es idéntico (${guardado.length} vs ${a.datos.length} bytes)`);
+  });
+  console.log(`\nArchivos (${modoAlmacen() ?? 'sin almacenamiento configurado'}):`);
+  console.log(`  ${fallas.length ? 'FALLA' : 'OK   '} ${revisados} logo(s) y comprobante(s) idénticos en el almacenamiento`);
+  return fallas;
 }
 
 // --- Inserción ---------------------------------------------------------------
@@ -475,7 +550,8 @@ try {
     if (hay && !REEMPLAZAR) {
       throw new Error('Postgres ya tiene datos. Usa --reemplazar para borrarlos y copiar de nuevo, o --solo-verificar.');
     }
-    const { filas, avisos } = transformar(m);
+    const rutas = await subirArchivos(m);
+    const { filas, avisos } = transformar(m, rutas);
     const errores = [];
     let sinIntentar = [];
     const inicio = Date.now();
@@ -514,6 +590,7 @@ try {
   }
 
   const fallas = await verificar(sql, m);
+  if (!SIN_ARCHIVOS) fallas.push(...await verificarArchivos(sql, m));
   if (fallas.length) {
     console.error(`\nVERIFICACIÓN CON ${fallas.length} DIFERENCIA(S):`);
     fallas.forEach((f) => console.error(`  - ${f}`));

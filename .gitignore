@@ -5,3 +5,6 @@ dist/
 !.env.example
 .vercel/
 *.log
+
+# Archivos de prueba (ALMACEN_LOCAL)
+almacen-local/

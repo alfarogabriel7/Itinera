@@ -1,5 +1,5 @@
 // /api/mi-agencia en Postgres. Mismo comportamiento que server/routes/miAgencia.routes.js.
-// El logo (PUT/DELETE /logo) se migra en la fase 5 junto con Storage.
+// El archivo del logo vive en Storage (ver server/pg/logo.js).
 import { Router } from 'express';
 import { eq } from 'drizzle-orm';
 import { db, transaccion } from '../../../database/pg/conexion.js';
@@ -7,6 +7,8 @@ import { empresas } from '../../../database/pg/esquema.js';
 import { registrarCambios } from '../../../database/pg/bitacora.js';
 import { normalizar, validarEmpresa, aApi, configuracionDe } from '../../../database/pg/modelos/empresas.js';
 import { soloCampos, usuarioDeLaSesion } from '../tenant.js';
+import { LIMITE_LOGO, MSG_LIMITE_LOGO, tipoDeLogo, guardarLogo, quitarLogo } from '../logo.js';
+import { leerArchivo } from '../../utils/archivos.js';
 
 const router = Router();
 
@@ -90,8 +92,27 @@ router.put('/configuracion', async (req, res, next) => {
   }
 });
 
-const pendienteFase5 = (req, res) => res.status(501).json({ error: 'El logo aún no está migrado a Postgres (fase 5: Storage).' });
-router.put('/logo', pendienteFase5);
-router.delete('/logo', pendienteFase5);
+// PUT /api/mi-agencia/logo — el cuerpo es la imagen (PNG, JPG o WEBP; no SVG).
+router.put('/logo', leerArchivo(LIMITE_LOGO, MSG_LIMITE_LOGO), async (req, res, next) => {
+  try {
+    const tipo = tipoDeLogo(req.body);
+    const empresa = await deLaSesion(req);
+    if (!empresa) return res.status(404).json({ error: 'Empresa no encontrada' });
+    res.json(await guardarLogo(req, empresa, req.body, tipo));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/logo', async (req, res, next) => {
+  try {
+    const empresa = await deLaSesion(req);
+    if (!empresa) return res.status(404).json({ error: 'Empresa no encontrada' });
+    await quitarLogo(req, empresa);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;

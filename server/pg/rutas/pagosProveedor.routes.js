@@ -10,6 +10,7 @@ import { db, transaccion } from '../../../database/pg/conexion.js';
 import {
   reservaciones, detalleReservacion, clientes, agentes, proveedores, pagosProveedores,
 } from '../../../database/pg/esquema.js';
+import { rutasComprobante } from '../comprobantes.js';
 import { registrarCambios, registrarEvento } from '../../../database/pg/bitacora.js';
 import { validarPago, limpiarReferencia, cargarComprobantes, cargarComprobante, aApi } from '../../../database/pg/modelos/pagos.js';
 import { esUuid } from '../../../database/pg/ids.js';
@@ -379,9 +380,7 @@ router.patch('/:id/cancelar', async (req, res, next) => {
   }
 });
 
-// ---- Comprobantes: el archivo pasa a Supabase Storage en la fase 5 ----
-const pendienteFase5 = (req, res) => res.status(501).json({ error: 'Los comprobantes aún no están migrados a Postgres (fase 5: Storage).' });
-router.put('/:id/comprobante', pendienteFase5);
-router.get('/:id/comprobante', pendienteFase5);
+// ---- Comprobantes (mismas reglas que los de cobros a clientes) ----
+rutasComprobante(router, { tabla: pagosProveedores, entidad: 'PagoProveedor' });
 
 export default router;
