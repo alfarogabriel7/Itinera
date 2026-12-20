@@ -52,7 +52,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
-4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes (hecho) → reportes y comisiones.
+4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes y bitácora (hecho) → reportes y comisiones.
 5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
@@ -150,9 +150,10 @@ Para que la comparación sea justa, normaliza lo que siempre difiere: ids de Mon
 | pagos a proveedores | 69 | iguales, salvo 3 diferencias esperadas |
 | autorizaciones | 45 | iguales |
 | pendientes / Mi día (incluye el generador) | 67 | iguales, salvo 1 diferencia esperada |
-| bitácora escrita (144 registros) | — | iguales |
+| consulta de bitácora | 16 | iguales |
+| bitácora escrita (145 registros) | — | iguales |
 
-**Total: 599 iguales y 33 diferencias esperadas:**
+**Total: 615 iguales y 33 diferencias esperadas:**
 
 - 30 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
 - 1 es de ids: si el formulario manda una nota con el `_id` de una nota de **otro** cliente, Mongoose reutiliza ese id y quedan ids duplicados entre registros. En Postgres el id es llave primaria, así que la nota recibe uno nuevo. Las notas propias conservan sus ids igual que antes.
@@ -176,6 +177,10 @@ Otros detalles de la comparación:
 Con el Transaction pooler de Supabase (puerto 6543), postgres.js **se cuelga** cuando hay más consultas simultáneas que conexiones: por defecto manda varias por la misma conexión sin esperar respuesta (tubería), y Supavisor no lo soporta. Se reprodujo sin nada de la app: con `max: 2`, tres consultas a la vez nunca terminan; por el puerto 5432 sí. Lo destapó la ficha, que hace 6 consultas en paralelo con un pool de 5.
 
 Con `max_pipeline: 1` (en `database/pg/conexion.js` y en los scripts), las consultas que sobran esperan turno y todo responde. Sin este ajuste, producción se habría colgado en cuanto hubiera varias peticiones a la vez.
+
+### `jsonb` propio en el esquema
+
+El `jsonb` de Drizzle, con postgres.js, vuelve a hacer `JSON.parse` de un valor que el driver ya entregó convertido. Un texto que parece número o booleano se leía mal: el teléfono `"4771234567"` de la bitácora salía como el número `4771234567`, y `"true"` como `true`. En la base el dato estaba bien; el error era solo al leer. Lo destapó la consulta de bitácora. `database/pg/esquema.js` define su propio `jsonb`, que escribe con `JSON.stringify` y lee tal cual.
 
 ### Rarezas de Mongo que se conservan a propósito
 

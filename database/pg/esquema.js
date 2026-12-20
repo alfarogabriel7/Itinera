@@ -5,7 +5,17 @@
 // describe columnas y tipos para poder consultar. Los nombres van en camelCase
 // y la conexión (casing: 'snake_case') los traduce: userId -> user_id.
 // `npm run pg:verificar` compara este archivo contra la base real.
-import { pgTable, uuid, text, integer, boolean, numeric, timestamp, date, jsonb, bigint } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, integer, boolean, numeric, timestamp, date, bigint, customType } from 'drizzle-orm/pg-core';
+
+// jsonb propio. El de Drizzle, con postgres.js, vuelve a hacer JSON.parse de un
+// valor que el driver ya entregó convertido: el texto "4771234567" (un teléfono
+// en la bitácora) se leía como el número 4771234567, y "true" como booleano.
+// Aquí se escribe como JSON y se lee tal cual lo entrega el driver.
+const jsonb = customType({
+  dataType: () => 'jsonb',
+  toDriver: (valor) => JSON.stringify(valor),
+  fromDriver: (valor) => valor,
+});
 
 const id = () => uuid().primaryKey().defaultRandom();
 const ref = () => uuid();
