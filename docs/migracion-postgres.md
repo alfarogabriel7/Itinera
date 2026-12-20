@@ -52,7 +52,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
-4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes y bitácora (hecho) → reportes y comisiones.
+4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes y bitácora (hecho) → comisiones (hecho) → dashboard (reportes).
 5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
@@ -114,6 +114,7 @@ Cambios al esquema: se agrega un archivo `003_...sql`, se actualiza `esquema.js`
   - Pagos a proveedores: igual que los cobros. Registrar un pago sube `detalle_reservacion.pagado` y cancelarlo lo resta, cada uno en una sola transacción con su bitácora.
   - Cobros al cliente: registrar un abono (subir `abonado` + guardar el pago + bitácora) y cancelarlo (marcarlo + restar `abonado` + reactivar la reservación si estaba completada + bitácora) van cada uno en una sola transacción. En Mongo, si guardar el pago fallaba, se "compensaba" restando a mano.
   - Un abono por autorizar se guarda junto con su seguimiento para los Administradores; en Mongo, si el seguimiento fallaba, el abono quedaba sin aviso. Autorizar o rechazar bloquea la fila del pago (`for update`), así que dos clics simultáneos no lo aplican dos veces.
+  - Comisiones: el `pagoComision` de Mongo son las columnas `comision_*` de `reservaciones` (la API lo sigue entregando como objeto). Marcar cada reservación como pagada (solo si sigue sin pagar) va en una transacción con su bitácora; revertir bloquea la fila (`for update`), limpia las columnas y registra el evento en la misma transacción.
   - Las notas de seguimiento ahora están en sus propias tablas (`notas_seguimiento` y `acciones_nota`); la API las sigue entregando anidadas, igual que antes.
 - **Errores de Postgres → HTTP** (`respuestaErrorPg`):
   - único repetido → 409, con el mismo mensaje que el error 11000 de Mongo;
@@ -151,9 +152,10 @@ Para que la comparación sea justa, normaliza lo que siempre difiere: ids de Mon
 | autorizaciones | 45 | iguales |
 | pendientes / Mi día (incluye el generador) | 67 | iguales, salvo 1 diferencia esperada |
 | consulta de bitácora | 16 | iguales |
-| bitácora escrita (145 registros) | — | iguales |
+| comisiones | 50 | iguales |
+| bitácora escrita (153 registros) | — | iguales |
 
-**Total: 615 iguales y 33 diferencias esperadas:**
+**Total: 665 iguales y 33 diferencias esperadas:**
 
 - 30 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
 - 1 es de ids: si el formulario manda una nota con el `_id` de una nota de **otro** cliente, Mongoose reutiliza ese id y quedan ids duplicados entre registros. En Postgres el id es llave primaria, así que la nota recibe uno nuevo. Las notas propias conservan sus ids igual que antes.
