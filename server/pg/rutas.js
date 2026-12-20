@@ -11,6 +11,7 @@ import reservacionesRouter from './rutas/reservaciones.routes.js';
 import fichaReservacionRouter from './rutas/fichaReservacion.routes.js';
 import pagosRouter from './rutas/pagos.routes.js';
 import pagosProveedorRouter from './rutas/pagosProveedor.routes.js';
+import autorizacionesRouter from './rutas/autorizaciones.routes.js';
 
 export { authRouter };
 export { requireAuth } from './auth.js';
@@ -26,6 +27,7 @@ export const routers = {
   fichaReservacion: fichaReservacionRouter,
   pagos: pagosRouter,
   pagosProveedor: pagosProveedorRouter,
+  autorizaciones: autorizacionesRouter,
 };
 
 // Errores de Postgres -> respuestas HTTP (los equivalentes de los de Mongo).

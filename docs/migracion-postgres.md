@@ -52,7 +52,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
-4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente y pagos a proveedores (hecho) → autorizaciones → pendientes → reportes y comisiones.
+4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes → reportes y comisiones.
 5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
@@ -146,15 +146,16 @@ Para que la comparación sea justa, normaliza lo que siempre difiere: ids de Mon
 | ficha de reservación | 44 | iguales, salvo 1 diferencia esperada |
 | cobros al cliente | 68 | iguales, salvo 4 diferencias esperadas |
 | pagos a proveedores | 69 | iguales, salvo 3 diferencias esperadas |
-| bitácora escrita (108 registros) | — | iguales |
+| autorizaciones | 45 | iguales |
+| bitácora escrita (128 registros) | — | iguales |
 
-**Total: 489 iguales y 32 diferencias esperadas:**
+**Total: 533 iguales y 32 diferencias esperadas:**
 
 - 29 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
 - 1 es de ids: si el formulario manda una nota con el `_id` de una nota de **otro** cliente, Mongoose reutiliza ese id y quedan ids duplicados entre registros. En Postgres el id es llave primaria, así que la nota recibe uno nuevo. Las notas propias conservan sus ids igual que antes.
 - 2 son comprobantes de pago (cobros y pagos a proveedores): responden 501 hasta la fase 5 (Storage). Los metadatos del comprobante (nombre, tipo, tamaño) sí salen en los pagos.
 
-Además se revisó directo en la base que, al convertir un prospecto, sus pendientes quedan ligados al cliente nuevo (la ruta de pendientes aún no está migrada, así que la API no lo muestra). Igual con los cobros: un abono por autorizar crea el seguimiento para el Administrador, rechazarlo lo cierra, y `abonado` cuadra con la suma de los cobros aplicados en todas las reservaciones. Lo mismo con los pagos a proveedores: su seguimiento de autorización se crea y se cierra, y `pagado` cuadra con los pagos aplicados de cada servicio.
+Además se revisó directo en la base que, al convertir un prospecto, sus pendientes quedan ligados al cliente nuevo (la ruta de pendientes aún no está migrada, así que la API no lo muestra). Igual con los cobros: un abono por autorizar crea el seguimiento para el Administrador, rechazarlo lo cierra, y `abonado` cuadra con la suma de los cobros aplicados en todas las reservaciones. Lo mismo con los pagos a proveedores: su seguimiento de autorización se crea y se cierra, y `pagado` cuadra con los pagos aplicados de cada servicio. Tras la bandeja de Autorizaciones, cada seguimiento abierto corresponde a un pago que sigue por autorizar, y los autorizados o rechazados quedan cerrados.
 
 Otros detalles de la comparación:
 
