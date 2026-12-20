@@ -137,6 +137,8 @@ function diferencias(a, b, ruta = '') {
 async function compararBitacora() {
   const marca = (lado) => (v) => {
     const texto = v?._bsontype === 'ObjectId' ? String(v) : v;
+    // Igual que en las respuestas: '' (Mongo) y null (Postgres) son "vacío".
+    if (texto === '' || texto === undefined) return null;
     if (typeof texto !== 'string') return texto;
     if (lado === 'mongo' && OBJECT_ID.test(texto)) {
       return parseInt(texto.slice(0, 8), 16) * 1000 >= inicio - 1000 ? '<nuevo>' : uuidDesdeObjectId(texto);

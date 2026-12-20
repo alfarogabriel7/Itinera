@@ -6,6 +6,7 @@ import empresasRouter from './rutas/empresas.routes.js';
 import miAgenciaRouter from './rutas/miAgencia.routes.js';
 import clientesRouter from './rutas/clientes.routes.js';
 import prospectosRouter from './rutas/prospectos.routes.js';
+import proveedoresRouter from './rutas/proveedores.routes.js';
 
 export { authRouter };
 export { requireAuth } from './auth.js';
@@ -16,6 +17,7 @@ export const routers = {
   miAgencia: miAgenciaRouter,
   clientes: clientesRouter,
   prospectos: prospectosRouter,
+  proveedores: proveedoresRouter,
 };
 
 // Errores de Postgres -> respuestas HTTP (los equivalentes de los de Mongo).
