@@ -52,7 +52,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
-4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes y bitácora (hecho) → comisiones (hecho) → dashboard (reportes).
+4. **Rutas, una por una.** Hecho (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes y bitácora (hecho) → comisiones y dashboard (hecho). Ya no queda ninguna ruta respondiendo 501, salvo logos y comprobantes (fase 5).
 5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
@@ -153,9 +153,10 @@ Para que la comparación sea justa, normaliza lo que siempre difiere: ids de Mon
 | pendientes / Mi día (incluye el generador) | 67 | iguales, salvo 1 diferencia esperada |
 | consulta de bitácora | 16 | iguales |
 | comisiones | 50 | iguales |
+| dashboard (tablero, clientes, proveedores, resumen, panel del agente) | 46 | iguales |
 | bitácora escrita (153 registros) | — | iguales |
 
-**Total: 665 iguales y 33 diferencias esperadas:**
+**Total: 711 iguales y 33 diferencias esperadas:**
 
 - 30 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
 - 1 es de ids: si el formulario manda una nota con el `_id` de una nota de **otro** cliente, Mongoose reutiliza ese id y quedan ids duplicados entre registros. En Postgres el id es llave primaria, así que la nota recibe uno nuevo. Las notas propias conservan sus ids igual que antes.
