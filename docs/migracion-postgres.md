@@ -53,7 +53,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
 4. **Rutas, una por una.** Hecho (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes y bitácora (hecho) → comisiones y dashboard (hecho). Ya no queda ninguna ruta respondiendo 501.
-5. **Archivos a Storage.** Hecho en código y probado con la carpeta local (ver "Archivos en Storage (fase 5)"). Falta probarlo contra Supabase: requiere SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en .env.
+5. **Archivos a Storage.** Hecho (ver "Archivos en Storage (fase 5)"). Probado con la carpeta local (comparador) y contra Supabase Storage real: `pg:copiar --reemplazar` creó el bucket privado y subió y verificó el logo; subir, sobrescribir, descargar y borrar funcionan, y sin la llave el bucket rechaza las descargas.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
 
