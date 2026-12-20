@@ -29,9 +29,10 @@ export const cargarComprobante = async (ejecutor, id) => (id ? (await ejecutor.s
 
 const sinNulos = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== null && v !== undefined));
 
-// Fila -> forma de Mongoose. agente: objeto poblado {_id, nombre, userId} o, si
-// no se pasa, el id. comprobante: fila de comprobantes (si tiene).
-export function aApi(fila, { agente, comprobante } = {}) {
+// Fila -> forma de Mongoose. agente / proveedor: objetos poblados
+// ({_id, nombre, userId} / {_id, nombreProveedor}) o, si no se pasan, el id.
+// comprobante: fila de comprobantes (si tiene).
+export function aApi(fila, { agente, proveedor, comprobante } = {}) {
   if (!fila) return fila;
   return sinNulos({
     _id: fila.id,
@@ -39,7 +40,7 @@ export function aApi(fila, { agente, comprobante } = {}) {
     agente: agente ?? fila.agenteId,
     idReservacion: fila.reservacionId,
     idDetalle: fila.detalleId,
-    idProveedor: fila.proveedorId,
+    idProveedor: proveedor ?? fila.proveedorId,
     monto: fila.monto,
     moneda: fila.moneda,
     formaPago: fila.formaPago,

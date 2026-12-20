@@ -52,7 +52,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
-4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente (hecho) → pagos a proveedores → autorizaciones → pendientes → reportes y comisiones.
+4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente y pagos a proveedores (hecho) → autorizaciones → pendientes → reportes y comisiones.
 5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
@@ -105,10 +105,11 @@ Cambios al esquema: se agrega un archivo `003_...sql`, se actualiza `esquema.js`
   - Cada alta, edición o baja se guarda junto con su bitácora en una sola transacción.
   - Restablecer la contraseña marca el enlace como usado y cambia la contraseña en una sola transacción.
   - Convertir un prospecto (crear el cliente, copiarle el seguimiento, cerrar las acciones del prospecto y ligar sus pendientes) va en una sola transacción y bloquea la fila: si algo falla no queda un cliente a medias, y dos clics simultáneos no crean dos clientes.
-  - Reservaciones: la edición usa concurrencia optimista con la columna `version` (como `optimisticConcurrency` de Mongoose). Si alguien registró un movimiento mientras otro editaba, la edición responde 409 en vez de pisar los acumulados. Los cobros (y los pagos a proveedores, al migrarse) suben `version` igual que antes subían `__v`.
+  - Reservaciones: la edición usa concurrencia optimista con la columna `version` (como `optimisticConcurrency` de Mongoose). Si alguien registró un movimiento mientras otro editaba, la edición responde 409 en vez de pisar los acumulados. Los cobros y los pagos a proveedores suben `version` igual que antes subían `__v`.
   - Reservaciones: los servicios conservan su id al editarse (los pagos a proveedores apuntan a él); se actualizan, se agregan o se borran, y sus extras se reemplazan. Alta, edición y cancelación van en una transacción junto con su bitácora.
   - **Diferencia intencional:** un servicio que solo tiene pagos al proveedor *cancelados* ya no se puede quitar de la reservación (409). Mongo lo permitía y dejaba esos pagos apuntando a un servicio inexistente; en Postgres la llave foránea lo impide.
   - El cierre automático de reservaciones terminadas y liquidadas (`server/pg/estatusReservacion.js`) es una sola sentencia `update ... returning` dentro de una transacción con su bitácora.
+  - Pagos a proveedores: igual que los cobros. Registrar un pago sube `detalle_reservacion.pagado` y cancelarlo lo resta, cada uno en una sola transacción con su bitácora.
   - Cobros al cliente: registrar un abono (subir `abonado` + guardar el pago + bitácora) y cancelarlo (marcarlo + restar `abonado` + reactivar la reservación si estaba completada + bitácora) van cada uno en una sola transacción. En Mongo, si guardar el pago fallaba, se "compensaba" restando a mano.
   - Un abono por autorizar se guarda junto con su seguimiento para los Administradores; en Mongo, si el seguimiento fallaba, el abono quedaba sin aviso. Autorizar o rechazar bloquea la fila del pago (`for update`), así que dos clics simultáneos no lo aplican dos veces.
   - Las notas de seguimiento ahora están en sus propias tablas (`notas_seguimiento` y `acciones_nota`); la API las sigue entregando anidadas, igual que antes.
@@ -144,15 +145,16 @@ Para que la comparación sea justa, normaliza lo que siempre difiere: ids de Mon
 | reservaciones | 70 | iguales, salvo 7 diferencias esperadas |
 | ficha de reservación | 44 | iguales, salvo 1 diferencia esperada |
 | cobros al cliente | 68 | iguales, salvo 4 diferencias esperadas |
-| bitácora escrita (94 registros) | — | iguales |
+| pagos a proveedores | 69 | iguales, salvo 3 diferencias esperadas |
+| bitácora escrita (108 registros) | — | iguales |
 
-**Total: 424 iguales y 29 diferencias esperadas:**
+**Total: 489 iguales y 32 diferencias esperadas:**
 
-- 27 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
+- 29 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
 - 1 es de ids: si el formulario manda una nota con el `_id` de una nota de **otro** cliente, Mongoose reutiliza ese id y quedan ids duplicados entre registros. En Postgres el id es llave primaria, así que la nota recibe uno nuevo. Las notas propias conservan sus ids igual que antes.
-- 1 es el comprobante de un pago: responde 501 hasta la fase 5 (Storage). Los metadatos del comprobante (nombre, tipo, tamaño) sí salen en los pagos.
+- 2 son comprobantes de pago (cobros y pagos a proveedores): responden 501 hasta la fase 5 (Storage). Los metadatos del comprobante (nombre, tipo, tamaño) sí salen en los pagos.
 
-Además se revisó directo en la base que, al convertir un prospecto, sus pendientes quedan ligados al cliente nuevo (la ruta de pendientes aún no está migrada, así que la API no lo muestra). Igual con los cobros: un abono por autorizar crea el seguimiento para el Administrador, rechazarlo lo cierra, y `abonado` cuadra con la suma de los cobros aplicados en todas las reservaciones.
+Además se revisó directo en la base que, al convertir un prospecto, sus pendientes quedan ligados al cliente nuevo (la ruta de pendientes aún no está migrada, así que la API no lo muestra). Igual con los cobros: un abono por autorizar crea el seguimiento para el Administrador, rechazarlo lo cierra, y `abonado` cuadra con la suma de los cobros aplicados en todas las reservaciones. Lo mismo con los pagos a proveedores: su seguimiento de autorización se crea y se cierra, y `pagado` cuadra con los pagos aplicados de cada servicio.
 
 Otros detalles de la comparación:
 
