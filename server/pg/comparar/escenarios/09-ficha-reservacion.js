@@ -40,6 +40,14 @@ export default [
   { nombre: 'petición sin descripción → 400', metodo: 'POST', ruta: (c) => `${base('sinDocumentos')(c)}/peticiones`, como: 'laura', cuerpo: { descripcion: '  ' } },
   { nombre: 'petición siendo otro agente → 403', metodo: 'POST', ruta: (c) => `${base('sinDocumentos')(c)}/peticiones`, como: 'sofia', cuerpo: { descripcion: 'X' } },
   { nombre: 'petición muy larga → 400', metodo: 'POST', ruta: (c) => `${base('sinDocumentos')(c)}/peticiones`, como: 'laura', cuerpo: { descripcion: 'x'.repeat(301) }, diferenciaEsperada: VALIDACION },
+  // Error de Mongo: crea el pendiente "Enviar al proveedor" antes de validar y,
+  // aunque responde 400, el pendiente se queda huérfano. Postgres valida antes y
+  // no crea nada. Se quita del clon para que no aparezca en "Mi día" (13-pendientes).
+  { nombre: 'quitar el pendiente huérfano que deja Mongo',
+    ajusteMongo: async (db) => {
+      const r = await db.collection('pendientes').deleteOne({ tipo: 'peticion', titulo: /^Enviar al proveedor: x+$/ });
+      if (r.deletedCount !== 1) throw new Error('No apareció el pendiente huérfano de Mongo (¿ya se corrigió ese error?).');
+    } },
   { nombre: 'marcar enviada', status: 200, metodo: 'PATCH', ruta: peticion('pet'), como: 'laura', cuerpo: { estatus: 'Enviada' } },
   { nombre: 'marcar enviada otra vez (sin cambios)', status: 200, metodo: 'PATCH', ruta: peticion('pet'), como: 'laura', cuerpo: { estatus: 'Enviada' } },
   { nombre: 'rechazar sin motivo → 400', metodo: 'PATCH', ruta: peticion('pet'), como: 'laura', cuerpo: { estatus: 'Rechazada' } },

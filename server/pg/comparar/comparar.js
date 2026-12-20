@@ -14,7 +14,8 @@ import 'dotenv/config';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { readdirSync } from 'node:fs';
+import { readdirSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import mongoose from 'mongoose';
 import { uuidDesdeObjectId } from '../../../database/pg/ids.js';
 
@@ -23,6 +24,9 @@ const ORIGEN = 'mongodb://localhost:27017/agencia_viajes';
 const CLON = 'mongodb://localhost:27017/rutana_comparacion';
 const PUERTOS = { mongo: 4100, postgres: 4101 };
 const soloModulos = process.argv.slice(2).filter((a) => !a.startsWith('-'));
+// --volcar: guarda las dos respuestas (ya normalizadas) de cada paso que falla, para revisarlas.
+const carpetaVolcado = process.argv.includes('--volcar') ? join(tmpdir(), 'rutana-comparar') : null;
+if (carpetaVolcado) mkdirSync(carpetaVolcado, { recursive: true });
 
 // --- Preparación ---------------------------------------------------------------
 async function clonarMongo() {
@@ -126,6 +130,25 @@ function quitarRuta(obj, partes) {
     return;
   }
   for (const h of hijos) quitarRuta(h, resto);
+}
+
+// Lista en `ruta` (p. ej. 'hoyLista') cuyo desempate no está definido ni en Mongo
+// (orden de alta de pendientes creados en paralelo): dentro de cada grupo seguido
+// con el mismo estatus, fecha y hora se ordena por contenido. El orden entre grupos
+// (el que sí define la app) se sigue comparando. Se hace antes de normalizar, para
+// que los marcadores <nuevo-N> salgan en el mismo orden.
+const empate = (x) => ['estatus', 'fecha', 'hora'].map((k) => String(x?.[k] ?? '')).join('|');
+const contenido = (x) => ['titulo', 'detalle', 'tipo'].map((k) => String(x?.[k] ?? '')).join('|');
+function ordenarLista(obj, ruta) {
+  const lista = ruta ? ruta.split('.').reduce((o, k) => o?.[k], obj) : obj; // '' = la respuesta misma
+  if (!Array.isArray(lista)) return;
+  let inicio = 0;
+  for (let i = 1; i <= lista.length; i++) {
+    if (i < lista.length && empate(lista[i]) === empate(lista[inicio])) continue;
+    const grupo = lista.slice(inicio, i).sort((a, b) => (contenido(a) < contenido(b) ? -1 : contenido(a) > contenido(b) ? 1 : 0));
+    lista.splice(inicio, grupo.length, ...grupo);
+    inicio = i;
+  }
 }
 
 // Diferencias entre dos valores ya normalizados: lista de "ruta: a ≠ b".
@@ -243,6 +266,19 @@ try {
     const { default: pasos } = await import(`./escenarios/${archivo}`);
     console.log(`\n== ${archivo}`);
     for (const paso of pasos) {
+      // ajusteMongo: corrige directo en el clon de Mongo un efecto de un error conocido
+      // de Mongo (que Postgres no tiene), para que no contamine los pasos siguientes.
+      // No pasa por la API (no escribe bitácora) y no se compara.
+      if (paso.ajusteMongo) {
+        const conn = await mongoose.createConnection(CLON).asPromise();
+        try {
+          await paso.ajusteMongo(conn.db);
+        } finally {
+          await conn.close();
+        }
+        console.log(`  ·     ${paso.nombre}`);
+        continue;
+      }
       // Status esperado: explícito, o el "→ 4xx" del nombre, o 200 en las consultas GET.
       paso.status ??= Number(paso.nombre.match(/→ (\d{3})/)?.[1]) || ((paso.metodo || 'GET') === 'GET' ? 200 : undefined);
       // Cada paso se ejecuta en los dos lados con sus propios ids y sesiones.
@@ -259,6 +295,8 @@ try {
       }
       // ignorar: rutas que no se comparan ('bitacora.*._id': el _id de cada elemento).
       for (const ruta of paso.ignorar || []) for (const r of respuestas) quitarRuta(r.cuerpo, ruta.split('.'));
+      // ordenLibre: listas que se comparan sin importar el orden (ver ordenarLista).
+      for (const ruta of paso.ordenLibre || []) for (const r of respuestas) ordenarLista(r.cuerpo, ruta);
       const [m, p] = respuestas.map((r, i) => {
         const n = normalizadores[lados[i].lado];
         return { status: r.status, cuerpo: paso.idsAislados ? n.aislado(r.cuerpo) : n(r.cuerpo) };
@@ -278,6 +316,11 @@ try {
       } else {
         totalFallas++;
         console.log(`  FALLA ${paso.nombre}`);
+        if (carpetaVolcado) {
+          const archivoVolcado = join(carpetaVolcado, `falla-${totalFallas}.json`);
+          writeFileSync(archivoVolcado, JSON.stringify({ paso: paso.nombre, mongo: m, postgres: p }, null, 2));
+          console.log(`          (respuestas en ${archivoVolcado})`);
+        }
         difs.slice(0, 8).forEach((d) => console.log(`          ${d}`));
         if (difs.length > 8) console.log(`          … y ${difs.length - 8} diferencias más`);
       }

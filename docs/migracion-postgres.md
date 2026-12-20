@@ -52,7 +52,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
-4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes → reportes y comisiones.
+4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes (hecho) → reportes y comisiones.
 5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
@@ -107,6 +107,8 @@ Cambios al esquema: se agrega un archivo `003_...sql`, se actualiza `esquema.js`
   - Convertir un prospecto (crear el cliente, copiarle el seguimiento, cerrar las acciones del prospecto y ligar sus pendientes) va en una sola transacción y bloquea la fila: si algo falla no queda un cliente a medias, y dos clics simultáneos no crean dos clientes.
   - Reservaciones: la edición usa concurrencia optimista con la columna `version` (como `optimisticConcurrency` de Mongoose). Si alguien registró un movimiento mientras otro editaba, la edición responde 409 en vez de pisar los acumulados. Los cobros y los pagos a proveedores suben `version` igual que antes subían `__v`.
   - Reservaciones: los servicios conservan su id al editarse (los pagos a proveedores apuntan a él); se actualizan, se agregan o se borran, y sus extras se reemplazan. Alta, edición y cancelación van en una transacción junto con su bitácora.
+  - **Diferencia intencional:** una petición del cliente que no pasa la validación (más de 300 caracteres) ya no deja un pendiente huérfano. Mongo creaba el pendiente "Enviar al proveedor" antes de validar y, aunque respondía 400, el pendiente se quedaba en "Mi día". En Postgres se valida primero y todo va en una transacción.
+  - Pendientes: el generador de pendientes automáticos (`server/pg/pendientesAutomaticos.js`) tiene las mismas 7 reglas. "Reclamar" la revisión de cada 10 minutos y la del día es un `insert ... on conflict` sobre la llave única (empresa, clave), así que dos instancias no generan dos veces. Alta, edición, hecho, posponer, eliminar y reasignar van en una transacción con su bitácora.
   - **Diferencia intencional:** un servicio que solo tiene pagos al proveedor *cancelados* ya no se puede quitar de la reservación (409). Mongo lo permitía y dejaba esos pagos apuntando a un servicio inexistente; en Postgres la llave foránea lo impide.
   - El cierre automático de reservaciones terminadas y liquidadas (`server/pg/estatusReservacion.js`) es una sola sentencia `update ... returning` dentro de una transacción con su bitácora.
   - Pagos a proveedores: igual que los cobros. Registrar un pago sube `detalle_reservacion.pagado` y cancelarlo lo resta, cada uno en una sola transacción con su bitácora.
@@ -147,11 +149,12 @@ Para que la comparación sea justa, normaliza lo que siempre difiere: ids de Mon
 | cobros al cliente | 68 | iguales, salvo 4 diferencias esperadas |
 | pagos a proveedores | 69 | iguales, salvo 3 diferencias esperadas |
 | autorizaciones | 45 | iguales |
-| bitácora escrita (128 registros) | — | iguales |
+| pendientes / Mi día (incluye el generador) | 67 | iguales, salvo 1 diferencia esperada |
+| bitácora escrita (144 registros) | — | iguales |
 
-**Total: 533 iguales y 32 diferencias esperadas:**
+**Total: 599 iguales y 33 diferencias esperadas:**
 
-- 29 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
+- 30 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
 - 1 es de ids: si el formulario manda una nota con el `_id` de una nota de **otro** cliente, Mongoose reutiliza ese id y quedan ids duplicados entre registros. En Postgres el id es llave primaria, así que la nota recibe uno nuevo. Las notas propias conservan sus ids igual que antes.
 - 2 son comprobantes de pago (cobros y pagos a proveedores): responden 501 hasta la fase 5 (Storage). Los metadatos del comprobante (nombre, tipo, tamaño) sí salen en los pagos.
 
@@ -163,6 +166,9 @@ Otros detalles de la comparación:
 - Los marcadores `<nuevo-N>` se asignan recorriendo las llaves en orden alfabético, para que no dependan del orden en que cada base arma el JSON.
 - Un paso con `idsAislados` descarta los marcadores que asigne, para no desfasar la numeración de los pasos siguientes.
 - Un paso con `ignorar: ['ruta.*.campo']` no compara esos campos. Se usa para el `_id` de la bitácora en la ficha: en Mongo es un ObjectId y en Postgres un número consecutivo.
+- Un paso con `ordenLibre: ['hoyLista']` reordena por contenido esa lista, pero solo dentro de los empates (mismo estatus, fecha y hora); el orden entre grupos se sigue comparando. Se usa en "Mi día": los pendientes que el generador crea hoy empatan, y su desempate (orden de alta, con las reglas corriendo en paralelo) no está definido ni en Mongo.
+- Un paso con `ajusteMongo` corrige directo en el clon de Mongo el efecto de un error conocido de Mongo, para que no contamine los pasos siguientes. No pasa por la API ni se compara. Hoy hay uno: el pendiente huérfano de la petición demasiado larga. Si ese pendiente ya no aparece, el paso falla y avisa.
+- `npm run pg:comparar -- --volcar` guarda las dos respuestas de cada paso que falla en `%TEMP%\rutana-comparar\`.
 - Si un servidor no responde, el error dice en qué paso y de qué lado, y muestra la salida de los dos servidores.
 
 ### Conexión: sin tubería (`max_pipeline: 1`)
