@@ -4,7 +4,14 @@
 import { db } from './conexion.js';
 import { bitacora } from './esquema.js';
 
-export { textoBitacora } from '../utils/bitacora.js';
+// Igual que textoBitacora de Mongo, pero el id de la reservación dentro del
+// texto puede ser uuid (los registros copiados y los nuevos) u ObjectId.
+const ID = '(?:[0-9a-f]{24}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
+const REFERENCIA = new RegExp(` · reservación ${ID} \\(([^)]*)\\)`, 'g');
+export function textoBitacora(valor) {
+  if (typeof valor !== 'string') return valor;
+  return valor.replace(REFERENCIA, ' · viaje a $1').replace(/ ·(?=\S)/g, ' · ');
+}
 
 const CAMPOS_IGNORADOS = new Set(['_id', '__v', 'createdAt', 'updatedAt', 'password']);
 

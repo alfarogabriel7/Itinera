@@ -16,6 +16,12 @@ function crear() {
   if (!url) throw new Error('Falta DATABASE_URL en el entorno (cadena del Transaction pooler de Supabase).');
   cliente = postgres(url, {
     prepare: false,
+    // Sin tubería: si hay más consultas que conexiones, postgres.js manda varias
+    // por la misma conexión sin esperar respuesta, y el Transaction pooler de
+    // Supabase (Supavisor) se queda colgado. Con 1, las que sobran esperan turno.
+    // Se comprobó: con el valor por defecto, 3 consultas simultáneas con max 2
+    // nunca terminan.
+    max_pipeline: 1,
     max: Number(process.env.PG_POOL || 5),
     idle_timeout: 20,     // segundos: suelta conexiones ociosas (Vercel congela instancias)
     connect_timeout: 10,

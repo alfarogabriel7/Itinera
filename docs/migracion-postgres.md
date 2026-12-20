@@ -52,7 +52,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 1. **Esquema.** Hecho. Se validó con PGlite (Postgres en Node): carga completo y la base cumple 28 reglas, entre ellas la separación entre agencias, un solo Administrador por agencia, el correo único por agencia, el dinero exacto y la búsqueda sin acentos.
 2. **Conexión y capa de datos.** Hecho. Se usa Drizzle ORM con el pooler de Supabase (ver "Piezas de la fase 2").
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
-4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones (CRUD y cancelación hechos; falta la ficha: peticiones y documentos) → pagos → pendientes → reportes y comisiones.
+4. **Rutas, una por una.** En curso (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho; el logo se migra en la fase 5) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → pagos → pendientes → reportes y comisiones.
 5. **Archivos a Storage.** Comprobantes y logos.
 6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
@@ -139,12 +139,13 @@ Para que la comparación sea justa, normaliza lo que siempre difiere: ids de Mon
 | clientes | 66 | iguales, salvo 6 diferencias esperadas |
 | prospectos | 47 | iguales, salvo 4 diferencias esperadas |
 | proveedores | 41 | iguales, salvo 6 diferencias esperadas |
-| reservaciones (sin la ficha) | 70 | iguales, salvo 7 diferencias esperadas |
-| bitácora escrita (69 registros) | — | iguales |
+| reservaciones | 70 | iguales, salvo 7 diferencias esperadas |
+| ficha de reservación | 44 | iguales, salvo 1 diferencia esperada |
+| bitácora escrita (79 registros) | — | iguales |
 
-**Total: 317 iguales y 24 diferencias esperadas:**
+**Total: 360 iguales y 25 diferencias esperadas:**
 
-- 23 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
+- 24 son mensajes de validación: Mongoose da algunos en inglés y ahora salen en español. El status (400) es el mismo.
 - 1 es de ids: si el formulario manda una nota con el `_id` de una nota de **otro** cliente, Mongoose reutiliza ese id y quedan ids duplicados entre registros. En Postgres el id es llave primaria, así que la nota recibe uno nuevo. Las notas propias conservan sus ids igual que antes.
 
 Además se revisó directo en la base que, al convertir un prospecto, sus pendientes quedan ligados al cliente nuevo (la ruta de pendientes aún no está migrada, así que la API no lo muestra).
@@ -154,6 +155,14 @@ Otros detalles de la comparación:
 - `null` se trata igual que un campo ausente (Mongo devuelve `fechaNacimiento: null` en algún cliente; Postgres lo omite). En la bitácora, `''` y `null` también cuentan como "vacío".
 - Los marcadores `<nuevo-N>` se asignan recorriendo las llaves en orden alfabético, para que no dependan del orden en que cada base arma el JSON.
 - Un paso con `idsAislados` descarta los marcadores que asigne, para no desfasar la numeración de los pasos siguientes.
+- Un paso con `ignorar: ['ruta.*.campo']` no compara esos campos. Se usa para el `_id` de la bitácora en la ficha: en Mongo es un ObjectId y en Postgres un número consecutivo.
+- Si un servidor no responde, el error dice en qué paso y de qué lado, y muestra la salida de los dos servidores.
+
+### Conexión: sin tubería (`max_pipeline: 1`)
+
+Con el Transaction pooler de Supabase (puerto 6543), postgres.js **se cuelga** cuando hay más consultas simultáneas que conexiones: por defecto manda varias por la misma conexión sin esperar respuesta (tubería), y Supavisor no lo soporta. Se reprodujo sin nada de la app: con `max: 2`, tres consultas a la vez nunca terminan; por el puerto 5432 sí. Lo destapó la ficha, que hace 6 consultas en paralelo con un pool de 5.
+
+Con `max_pipeline: 1` (en `database/pg/conexion.js` y en los scripts), las consultas que sobran esperan turno y todo responde. Sin este ajuste, producción se habría colgado en cuanto hubiera varias peticiones a la vez.
 
 ### Rarezas de Mongo que se conservan a propósito
 

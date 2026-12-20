@@ -117,6 +117,17 @@ function crearNormalizador(lado, inicio) {
   return normalizar;
 }
 
+function quitarRuta(obj, partes) {
+  if (!obj || typeof obj !== 'object') return;
+  const [primera, ...resto] = partes;
+  const hijos = primera === '*' ? Object.values(obj) : [obj[primera]];
+  if (!resto.length) {
+    if (primera !== '*') delete obj[primera];
+    return;
+  }
+  for (const h of hijos) quitarRuta(h, resto);
+}
+
 // Diferencias entre dos valores ya normalizados: lista de "ruta: a ≠ b".
 function diferencias(a, b, ruta = '') {
   if (JSON.stringify(a) === JSON.stringify(b)) return [];
@@ -157,7 +168,7 @@ async function compararBitacora() {
   await conn.close();
 
   const { default: postgres } = await import('postgres');
-  const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1, onnotice: () => {} });
+  const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1, max_pipeline: 1, onnotice: () => {} });
   const dePg = (await sql`select entidad, entidad_id::text, empresa_id::text, campo, valor_anterior, valor_nuevo, usuario from bitacora where fecha >= ${new Date(inicio)}`)
     .map((b) => clave('postgres', { entidad: b.entidad, entidadId: b.entidad_id, empresa: b.empresa_id, campo: b.campo,
       valorAnterior: b.valor_anterior, valorNuevo: b.valor_nuevo, usuario: b.usuario }));
@@ -240,10 +251,14 @@ try {
         const ruta = typeof paso.ruta === 'function' ? paso.ruta(c) : paso.ruta;
         const cuerpo = typeof paso.cuerpo === 'function' ? paso.cuerpo(c) : paso.cuerpo;
         const token = paso.como ? c.sesiones[paso.como] : undefined;
-        const r = await c.pedir(paso.metodo || 'GET', ruta, cuerpo, token);
+        const r = await c.pedir(paso.metodo || 'GET', ruta, cuerpo, token).catch((e) => {
+          throw new Error(`${paso.nombre} (${c.lado}): ${e.message}`, { cause: e.cause });
+        });
         if (paso.guardar) paso.guardar(c, r);
         respuestas.push(r);
       }
+      // ignorar: rutas que no se comparan ('bitacora.*._id': el _id de cada elemento).
+      for (const ruta of paso.ignorar || []) for (const r of respuestas) quitarRuta(r.cuerpo, ruta.split('.'));
       const [m, p] = respuestas.map((r, i) => {
         const n = normalizadores[lados[i].lado];
         return { status: r.status, cuerpo: paso.idsAislados ? n.aislado(r.cuerpo) : n(r.cuerpo) };
@@ -271,7 +286,11 @@ try {
   await compararBitacora();
 } catch (err) {
   totalFallas++;
-  console.error('\nERROR:', err.message);
+  console.error('\nERROR:', err.message, err.cause ? `(${err.cause.code || ''} ${err.cause.message || err.cause})` : '');
+  // Si un servidor se cayó, su salida dice por qué.
+  for (const [nombre, s] of [['Mongo', servidores[0]], ['Postgres', servidores[1]]]) {
+    if (s) console.error(`\nSalida del servidor ${nombre}:\n${s.salida().slice(-3000)}`);
+  }
 } finally {
   for (const s of servidores) s.proceso.kill();
   await borrarClon().catch(() => {});

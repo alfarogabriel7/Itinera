@@ -463,7 +463,7 @@ async function verificar(sql, m) {
 }
 
 // --- Programa ----------------------------------------------------------------
-const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1, onnotice: () => {} });
+const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1, max_pipeline: 1, onnotice: () => {} });
 try {
   console.log(`Origen: MongoDB ${esLocal ? 'local' : 'REMOTA'}`);
   const m = await leerMongo();

@@ -19,7 +19,7 @@ if (!process.env.DATABASE_URL) {
   console.error('Falta DATABASE_URL en .env');
   process.exit(1);
 }
-const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1, onnotice: () => {} });
+const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1, max_pipeline: 1, onnotice: () => {} });
 
 try {
   const [{ version }] = await sql`select split_part(version(), ',', 1) as version`;

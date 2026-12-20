@@ -216,7 +216,18 @@ export async function cargarAnidados(ejecutor, ids, { poblarProveedor = false } 
 
 // Fila + anidados -> la forma que entregaba Mongoose (con los virtuales id y totalViaje).
 // cliente / agente: objetos poblados, o se usan los ids.
-export function aApi(fila, anidados, { cliente, agente } = {}) {
+// conId: como toObject({ virtuals: true }) de la ficha, que agrega el virtual
+// `id` también a los poblados y a cada subdocumento.
+export function aApi(fila, anidados, { cliente, agente, conId = false } = {}) {
+  if (conId) {
+    const ponerId = (o) => (o && typeof o === 'object' && o._id ? { ...o, id: o._id } : o);
+    const { detalle = [], peticiones = [], documentos } = anidados || {};
+    return aApi(fila, {
+      detalle: detalle.map((d) => ponerId({ ...d, extras: d.extras })),
+      peticiones: peticiones.map(ponerId),
+      documentos: documentos?.map(ponerId),
+    }, { cliente: ponerId(cliente), agente: ponerId(agente) });
+  }
   const pagoComision = sinVacios({
     monto: fila.comisionMonto, porcentaje: fila.comisionPorcentaje, especial: fila.comisionEspecial, base: fila.comisionBase,
     moneda: fila.comisionMoneda, fechaLiquidacion: fila.comisionFechaLiquidacion, fecha: fila.comisionFecha, pagadoPor: fila.comisionPagadaPor,
