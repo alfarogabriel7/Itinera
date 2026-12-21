@@ -100,7 +100,7 @@ export default function Prospectos() {
         await prospectosApi.create(payload);
       }
       resetForm();
-      await cargarProspectos();
+      await Promise.all([cargarProspectos(), cargarEstadisticas()]);
       avisarExito(_id ? 'Datos del prospecto actualizados correctamente.' : 'Prospecto registrado correctamente.');
     } catch (err) {
       avisarError(err.message);
