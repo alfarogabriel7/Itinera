@@ -18,7 +18,21 @@ const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
 const minutosPrueba = process.env.NODE_ENV !== 'production' && Number(process.env.MINUTOS_INACTIVIDAD);
 export const MINUTOS_INACTIVIDAD = minutosPrueba > 0 ? minutosPrueba : 20;
 const JWT_EXPIRES_IN = `${MINUTOS_INACTIVIDAD + 2}m`;
-const VIDA_TOKEN_MS = (MINUTOS_INACTIVIDAD + 2) * 60 * 1000;
+export const VIDA_TOKEN_MS = (MINUTOS_INACTIVIDAD + 2) * 60 * 1000;
+
+// Compartidos con la versión de Postgres (server/pg/auth.js).
+export const tokenDeLaPeticion = (req) => {
+  const header = req.headers.authorization || '';
+  return header.startsWith('Bearer ') ? header.slice(7) : null;
+};
+// Devuelve el contenido del token, o null si es inválido o venció.
+export function verificarToken(token) {
+  try {
+    return jwt.verify(token, JWT_SECRET);
+  } catch {
+    return null;
+  }
+}
 
 // sid = identificador de la sesión: se conserva en cada renovación, así al
 // cerrar sesión se invalidan también los tokens anteriores de esa misma sesión.
