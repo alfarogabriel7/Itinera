@@ -54,7 +54,7 @@ En total, 16 colecciones se convierten en 21 tablas. Lo que en Mongo iba anidado
 3. **Script de copia de datos.** Hecho (ver "Copia de datos"). La base local ya está copiada en Supabase dev y coincide por completo.
 4. **Rutas, una por una.** Hecho (ver "Rutas en Postgres"). Orden: auth y agentes (hecho) → empresas y Mi agencia (hecho) → clientes y prospectos (hecho) → proveedores (hecho) → reservaciones y su ficha (hecho) → cobros al cliente, pagos a proveedores y autorizaciones (hecho) → pendientes y bitácora (hecho) → comisiones y dashboard (hecho). Ya no queda ninguna ruta respondiendo 501.
 5. **Archivos a Storage.** Hecho (ver "Archivos en Storage (fase 5)"). Probado con la carpeta local (comparador) y contra Supabase Storage real: `pg:copiar --reemplazar` creó el bucket privado y subió y verificó el logo; subir, sobrescribir, descargar y borrar funcionan, y sin la llave el bucket rechaza las descargas.
-6. **Pruebas completas en dev**, contra el proyecto de Supabase de desarrollo.
+6. **Pruebas completas en dev.** Hecho (dic 2026). La app local corrió con `BASE_DATOS=postgres` contra Supabase dev (base y Storage) y se probó a mano como administrador. Único hallazgo: los contadores de "Prospectos de este mes" no se refrescaban al registrar un prospecto; era un error de la pantalla que también pasaba con Mongo (corregido en `Prospectos.jsx`). Al terminar se volvió a copiar Mongo con `pg:copiar --reemplazar` para dejar Supabase dev limpio.
 7. **Cambio a producción.** Se hace en una ventana corta, con un respaldo de Atlas antes de empezar. Atlas se queda encendido de 1 a 2 meses como plan B.
 
 ## Piezas de la fase 2
